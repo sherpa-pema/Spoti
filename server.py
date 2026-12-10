@@ -213,15 +213,7 @@ def get_qr_code(request: Request):
 @app.post("/api/auth/register")
 @limiter.limit("10/minute")
 def register(request: Request, req: AuthRequest):
-    try:
-        data = auth.register_user(req.username, req.password)
-        # Migrate any legacy playlists to the user
-        playlist_manager._migrate_legacy_json(data["id"])
-        return data
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except auth.AuthServiceUnavailableError as e:
-        raise HTTPException(status_code=503, detail="Authentication service is temporarily unavailable.")
+    raise HTTPException(status_code=403, detail="Registration is disabled. Please contact the administrator.")
 
 
 @app.post("/api/auth/login")

@@ -1148,7 +1148,6 @@ def test_app_js_window_exports_defined():
     # Critical handlers that index.html inline attributes rely on
     required_exports = [
         "submitAuth",
-        "switchAuthTab",
         "closeAuthModal",
         "openAuthModal",
         "handleSearchKeydown",
@@ -1168,6 +1167,7 @@ def test_app_js_window_exports_defined():
     # None of the deprecated / undeclared identifiers must be present
     assert "loadTrackById" not in exported_identifiers
     assert "playSong" not in exported_identifiers
+    assert "switchAuthTab" not in exported_identifiers
 
     # Verify that every exported identifier is declared in app.js or imported
     for identifier in exported_identifiers:
@@ -1218,6 +1218,59 @@ def test_auth_authenticate_user_fallback_query():
         call_args = mock_admin_pb.collection.return_value.get_list.call_args
         filter_str = call_args[1]["query_params"]["filter"]
         assert 'name ~ "tshewang"' in filter_str
+
+
+def test_registration_disabled_and_login_only_ui():
+    """Validates that registration is disabled on backend and removed from UI while login works."""
+    from fastapi.testclient import TestClient
+    import server
+
+    client = TestClient(server.app)
+
+    # 1. Public registration endpoint must return 403
+    reg_resp = client.post("/api/auth/register", json={"username": "newfamily", "password": "password123"})
+    assert reg_resp.status_code == 403
+
+    # 2. Login endpoint still delegates to auth.authenticate_user and returns 200
+    with unittest.mock.patch(
+        "auth.authenticate_user",
+        return_value={"id": "u1", "username": "Tashi", "token": "jwt.tok", "created_at": 123.0}
+    ):
+        login_resp = client.post("/api/auth/login", json={"username": "Tashi", "password": "password123"})
+        assert login_resp.status_code == 200
+        assert login_resp.json()["username"] == "Tashi"
+
+    # 3. Frontend HTML and JS must not expose registration UI or register endpoint
+    index_path = os.path.join(PROJECT_DIR, "static", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    assert "auth-tab-register" not in html
+    assert "Create Account" not in html
+    assert "openAuthModal('register')" not in html
+    assert "auth-cancel-btn" not in html
+
+    app_js_path = os.path.join(PROJECT_DIR, "static", "js", "app.js")
+    with open(app_js_path, "r", encoding="utf-8") as f:
+        js = f.read()
+    assert "/api/auth/register" not in js
+    assert "authMode" not in js
+    assert "Explore as Guest" not in js
+    assert "auth-cancel-btn" not in js
+
+
+def test_mediasession_lockscreen_prev_next_controls():
+    """Validates MediaSession clears seekbackward/seekforward and binds previoustrack/nexttrack on playback."""
+    app_js_path = os.path.join(PROJECT_DIR, "static", "js", "app.js")
+    with open(app_js_path, "r", encoding="utf-8") as f:
+        js = f.read()
+
+    assert "safeSetHandler('seekbackward', null)" in js
+    assert "safeSetHandler('seekforward', null)" in js
+    assert "safeSetHandler('previoustrack'" in js
+    assert "safeSetHandler('nexttrack'" in js
+    assert "navigator.mediaSession.playbackState = 'playing'" in js
+    assert "updateMediaSessionPositionState" in js
+
 
 
 

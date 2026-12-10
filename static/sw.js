@@ -1,9 +1,10 @@
-const CACHE_NAME = 'spoti-offline-v34';
+const CACHE_NAME = 'spoti-offline-v41';
 const SHELL_ASSETS = [
   '/',
   '/static/manifest.json',
   '/static/icon.png',
   '/static/css/tailwind.css',
+  '/static/css/spoti.css',
   '/static/js/db.js',
   '/static/js/app.js'
 ];
@@ -77,16 +78,16 @@ self.addEventListener('fetch', (event) => {
   <title>Spoti - Offline</title>
   <style>
     body {
-      margin: 0; padding: 2rem; background: #090A10; color: #F8FAFC;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0; padding: 2rem; background: #000000; color: #F4F4F5;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       height: 100vh; box-sizing: border-box; text-align: center;
     }
-    h2 { margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 700; color: #22C55E; }
-    p { margin: 0 0 1.5rem 0; color: #94A3B8; font-size: 0.875rem; max-width: 280px; }
+    h2 { margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 600; color: #FFFFFF; }
+    p { margin: 0 0 1.5rem 0; color: #A1A1AA; font-size: 0.875rem; max-width: 280px; }
     button {
-      height: 44px; padding: 0 1.5rem; background: #22C55E; color: #090A10;
-      border: none; border-radius: 12px; font-weight: 600; font-size: 0.875rem; cursor: pointer;
+      height: 44px; padding: 0 1.5rem; background: #FFFFFF; color: #000000;
+      border: none; border-radius: 9999px; font-weight: 600; font-size: 0.875rem; cursor: pointer;
     }
   </style>
 </head>
@@ -104,8 +105,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Static assets (CSS, JS modules, images, manifest)
+  // 3. Static assets (Network-First for JS/CSS so updates apply immediately; Cache-First for images)
   if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/')) {
+      event.respondWith(
+        fetch(event.request)
+          .then((response) => {
+            if (response && response.status === 200) {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            }
+            return response;
+          })
+          .catch(() => caches.match(event.request, { ignoreSearch: true }))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.match(event.request, { ignoreSearch: true }).then((cached) => {
         if (cached) {

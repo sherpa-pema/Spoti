@@ -25,6 +25,8 @@ import { SpotiDB } from './db.js';
       }, { passive: true });
     }
 
+    const FALLBACK_THUMB_SVG = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" fill="#141417"/><path d="M26 42V22l18-4v20" stroke="#71717A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22" cy="42" r="4" stroke="#71717A" stroke-width="2.5"/><circle cx="40" cy="38" r="4" stroke="#71717A" stroke-width="2.5"/></svg>');
+
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
       return String(str)
@@ -176,7 +178,6 @@ import { SpotiDB } from './db.js';
       if (cachedUser) currentUser = JSON.parse(cachedUser);
     } catch (e) {}
     let userLikedTrackIds = new Set();
-    let authMode = 'login';
     let currentBlobUrl = null;
     let offlineTrackIdSet = new Set();
 
@@ -371,18 +372,14 @@ import { SpotiDB } from './db.js';
       if (isLyricsViewOpen) {
         if (thumbWrap) thumbWrap.classList.add('hidden');
         if (lyricsWrap) lyricsWrap.classList.remove('hidden');
-        if (toggleBtn) {
-          toggleBtn.className = "touch-target h-11 px-4 rounded-full bg-emerald-600 text-white font-semibold active:scale-95 text-xs flex items-center gap-2 transition shadow-md shadow-emerald-600/30";
-        }
+        if (toggleBtn) toggleBtn.setAttribute('data-active', 'true');
         if (currentTrack) {
           loadLyricsForTrack(currentTrack);
         }
       } else {
         if (thumbWrap) thumbWrap.classList.remove('hidden');
         if (lyricsWrap) lyricsWrap.classList.add('hidden');
-        if (toggleBtn) {
-          toggleBtn.className = "touch-target h-11 px-4 rounded-full bg-white/5 hover:bg-white/10 active:scale-95 text-xs text-gray-300 hover:text-white font-medium flex items-center gap-2 transition border border-white/5";
-        }
+        if (toggleBtn) toggleBtn.setAttribute('data-active', 'false');
       }
     }
 
@@ -611,16 +608,12 @@ import { SpotiDB } from './db.js';
 
       if (mode === 0) {
         if (timerLabel) timerLabel.innerText = "Timer";
-        if (timerBtn) {
-          timerBtn.className = "touch-target h-11 px-4 rounded-full bg-white/5 hover:bg-white/10 active:scale-95 text-xs text-gray-300 hover:text-white font-medium flex items-center gap-2 transition border border-white/5";
-        }
+        if (timerBtn) timerBtn.setAttribute('data-active', 'false');
         showToast("Sleep timer turned off");
         return;
       }
 
-      if (timerBtn) {
-        timerBtn.className = "touch-target h-11 px-4 rounded-full bg-emerald-600/20 text-emerald-300 font-semibold border border-emerald-500/30 active:scale-95 text-xs flex items-center gap-2 transition";
-      }
+      if (timerBtn) timerBtn.setAttribute('data-active', 'true');
 
       if (mode === 'track') {
         if (timerLabel) timerLabel.innerText = "End of Song";
@@ -648,9 +641,7 @@ import { SpotiDB } from './db.js';
           audio.volume = 1.0;
           sleepTimerMode = 0;
           if (timerLabel) timerLabel.innerText = "Timer";
-          if (timerBtn) {
-            timerBtn.className = "touch-target h-11 px-4 rounded-full bg-white/5 hover:bg-white/10 active:scale-95 text-xs text-gray-300 hover:text-white font-medium flex items-center gap-2 transition border border-white/5";
-          }
+          if (timerBtn) timerBtn.setAttribute('data-active', 'false');
           showToast("Sleep timer ended. Goodnight!");
         }
       }, 1000);
@@ -685,13 +676,7 @@ import { SpotiDB } from './db.js';
       const label = document.getElementById('speed-label');
       const btn = document.getElementById('playback-speed-btn');
       if (label) label.innerText = `${playbackSpeed}x`;
-      if (btn) {
-        if (playbackSpeed !== 1.0) {
-          btn.className = "touch-target h-11 px-4 rounded-full bg-emerald-600/20 text-emerald-300 font-bold border border-emerald-500/30 active:scale-95 text-xs flex items-center gap-1.5 transition";
-        } else {
-          btn.className = "touch-target h-11 px-4 rounded-full bg-white/5 hover:bg-white/10 active:scale-95 text-xs text-gray-300 hover:text-white font-medium flex items-center gap-1.5 transition border border-white/5";
-        }
-      }
+      if (btn) btn.setAttribute('data-active', playbackSpeed !== 1.0 ? 'true' : 'false');
     }
 
     // -------------------------------------------------------------
@@ -710,7 +695,7 @@ import { SpotiDB } from './db.js';
     // In-Memory Dominant Color & Ambient Aura Sampler (Milestone 1)
     // -------------------------------------------------------------
     function extractDominantColor(imgSrc, callback) {
-      if (!imgSrc) return callback('rgb(99, 102, 241)', 'rgba(99, 102, 241, 0.32)');
+      if (!imgSrc) return callback('rgb(255, 255, 255)', 'rgba(255, 255, 255, 0.08)');
       const img = new Image();
       img.crossOrigin = "Anonymous";
       img.onload = () => {
@@ -734,15 +719,15 @@ import { SpotiDB } from './db.js';
             g = Math.round(g / count);
             b = Math.round(b / count);
           } else {
-            r = 99; g = 102; b = 241;
+            r = 42; g = 42; b = 48;
           }
-          callback(`rgb(${r}, ${g}, ${b})`, `rgba(${r}, ${g}, ${b}, 0.36)`);
+          callback(`rgb(${r}, ${g}, ${b})`, `rgba(${r}, ${g}, ${b}, 0.22)`);
         } catch (e) {
           // Fallback if canvas is tainted by external cross-origin restrictions
-          callback('rgb(99, 102, 241)', 'rgba(99, 102, 241, 0.32)');
+          callback('rgb(255, 255, 255)', 'rgba(255, 255, 255, 0.08)');
         }
       };
-      img.onerror = () => callback('rgb(99, 102, 241)', 'rgba(99, 102, 241, 0.32)');
+      img.onerror = () => callback('rgb(255, 255, 255)', 'rgba(255, 255, 255, 0.08)');
       img.src = imgSrc;
     }
 
@@ -759,10 +744,10 @@ import { SpotiDB } from './db.js';
       const showClass = isThis ? 'inline-flex' : 'hidden';
       const pausedClass = !isPlaying ? 'spoti-eq-paused' : '';
       return `
-        <span class="spoti-eq-indicator ${showClass} ${pausedClass} items-end gap-[2px] h-3 w-3 shrink-0 text-indigo-400" data-track-id="${escapeHtml(trackId)}" data-track-title="${escapeHtml(trackTitle)}">
-          <span class="bg-indigo-400 w-[2.5px] rounded-full spoti-eq-bar-1"></span>
-          <span class="bg-indigo-400 w-[2.5px] rounded-full spoti-eq-bar-2"></span>
-          <span class="bg-indigo-400 w-[2.5px] rounded-full spoti-eq-bar-3"></span>
+        <span class="spoti-eq-indicator ${showClass} ${pausedClass} items-end gap-[2px] h-3 w-3 shrink-0" data-track-id="${escapeHtml(trackId)}" data-track-title="${escapeHtml(trackTitle)}">
+          <span class="w-[2.5px] rounded-full spoti-eq-bar-1"></span>
+          <span class="w-[2.5px] rounded-full spoti-eq-bar-2"></span>
+          <span class="w-[2.5px] rounded-full spoti-eq-bar-3"></span>
         </span>
       `;
     }
@@ -1060,8 +1045,11 @@ import { SpotiDB } from './db.js';
     }
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' })
-        .then(reg => console.log('[Spoti SW] Active with scope:', reg.scope))
+      navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .then(reg => {
+          console.log('[Spoti SW] Active with scope:', reg.scope);
+          reg.update().catch(() => {});
+        })
         .catch(err => console.warn('[Spoti SW] Registration failed:', err));
     }
 
@@ -1494,7 +1482,16 @@ import { SpotiDB } from './db.js';
       const menu = document.getElementById('user-dropdown-menu');
       if (menu) menu.classList.add('hidden');
 
-      switchAuthTab(mode);
+      const titleEl = document.getElementById('auth-modal-title');
+      const descEl = document.getElementById('auth-modal-desc');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      if (titleEl) titleEl.innerText = "Sign in to Spoti";
+      if (descEl) descEl.innerText = "Access your playlists and favorites";
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerText = "Log In";
+      }
+
       document.getElementById('auth-username').value = '';
       document.getElementById('auth-password').value = '';
       const errEl = document.getElementById('auth-error-msg');
@@ -1503,13 +1500,10 @@ import { SpotiDB } from './db.js';
         errEl.innerText = '';
       }
 
-      const cancelBtn = document.getElementById('auth-cancel-btn');
-      if (cancelBtn) {
-        if (!currentUser || isAuthStartup) {
-          cancelBtn.innerText = (!navigator.onLine || !lastServerReachableStatus) ? "Offline Library" : "Explore as Guest";
-        } else {
-          cancelBtn.innerText = "Cancel";
-        }
+      const closeBtn = document.getElementById('auth-close-btn');
+      if (closeBtn) {
+        const canDismiss = Boolean(currentUser) || !navigator.onLine || !lastServerReachableStatus;
+        closeBtn.classList.toggle('hidden', !canDismiss);
       }
 
       document.getElementById('auth-modal').classList.remove('hidden');
@@ -1522,7 +1516,7 @@ import { SpotiDB } from './db.js';
     }
 
     function handleAuthBackdrop(event) {
-      if (!currentUser && isAuthStartup && navigator.onLine && lastServerReachableStatus) {
+      if (!currentUser && navigator.onLine && lastServerReachableStatus) {
         return;
       }
       closeAuthModal();
@@ -1537,31 +1531,6 @@ import { SpotiDB } from './db.js';
       }
     }
 
-    function switchAuthTab(mode) {
-      authMode = mode;
-      const titleEl = document.getElementById('auth-modal-title');
-      const descEl = document.getElementById('auth-modal-desc');
-      const submitBtn = document.getElementById('auth-submit-btn');
-      const tabLogin = document.getElementById('auth-tab-login');
-      const tabRegister = document.getElementById('auth-tab-register');
-      const errEl = document.getElementById('auth-error-msg');
-      if (errEl) errEl.classList.add('hidden');
-
-      if (mode === 'login') {
-        titleEl.innerText = "Welcome back to Spoti";
-        descEl.innerText = "Sign in to access your playlists & likes";
-        submitBtn.innerText = "Log In";
-        tabLogin.className = "flex-1 py-1.5 rounded-lg bg-emerald-500 text-white font-semibold transition";
-        tabRegister.className = "flex-1 py-1.5 rounded-lg text-gray-400 hover:text-white transition";
-      } else {
-        titleEl.innerText = "Create Spoti Account";
-        descEl.innerText = "Set up your private music profile on this server";
-        submitBtn.innerText = "Create Account";
-        tabRegister.className = "flex-1 py-1.5 rounded-lg bg-emerald-500 text-white font-semibold transition";
-        tabLogin.className = "flex-1 py-1.5 rounded-lg text-gray-400 hover:text-white transition";
-      }
-    }
-
     async function submitAuth() {
       const username = document.getElementById('auth-username').value.trim();
       const password = document.getElementById('auth-password').value;
@@ -1570,11 +1539,6 @@ import { SpotiDB } from './db.js';
 
       if (!username || username.length < 2) {
         errEl.innerText = "Username must be at least 2 characters.";
-        errEl.classList.remove('hidden');
-        return;
-      }
-      if (authMode === 'register' && (!password || password.length < 8)) {
-        errEl.innerText = "Password must be at least 8 characters.";
         errEl.classList.remove('hidden');
         return;
       }
@@ -1587,10 +1551,8 @@ import { SpotiDB } from './db.js';
       submitBtn.disabled = true;
       submitBtn.innerText = "Connecting...";
 
-      const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
-
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password })
@@ -1601,7 +1563,7 @@ import { SpotiDB } from './db.js';
           errEl.innerText = data.detail || "Authentication failed.";
           errEl.classList.remove('hidden');
           submitBtn.disabled = false;
-          submitBtn.innerText = authMode === 'login' ? 'Log In' : 'Create Account';
+          submitBtn.innerText = 'Log In';
           return;
         }
 
@@ -1673,7 +1635,7 @@ import { SpotiDB } from './db.js';
         errEl.classList.remove('hidden');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.innerText = authMode === 'login' ? 'Log In' : 'Create Account';
+        submitBtn.innerText = 'Log In';
       }
     }
 
@@ -1777,10 +1739,12 @@ import { SpotiDB } from './db.js';
       if (drawerIcon && drawerBtn) {
         if (isLiked) {
           drawerIcon.setAttribute('fill', 'currentColor');
-          drawerBtn.className = "p-2 text-red-500 hover:text-red-400 rounded-full bg-white/5";
+          drawerBtn.classList.add('text-rose-500');
+          drawerBtn.classList.remove('text-zinc-400');
         } else {
           drawerIcon.setAttribute('fill', 'none');
-          drawerBtn.className = "p-2 text-gray-400 hover:text-red-400 rounded-full bg-white/5";
+          drawerBtn.classList.remove('text-rose-500');
+          drawerBtn.classList.add('text-zinc-400');
         }
       }
     }
@@ -1899,14 +1863,14 @@ import { SpotiDB } from './db.js';
         const el = document.getElementById(`tab-${t}`);
         if (el) el.classList.add('hidden');
         const navBtn = document.getElementById(`nav-${t}`);
-        if (navBtn) navBtn.className = "flex flex-col items-center gap-1 text-gray-400 hover:text-white transition";
+        if (navBtn) navBtn.setAttribute('data-active', 'false');
       });
 
       const activeEl = document.getElementById(`tab-${tab}`);
       if (activeEl) activeEl.classList.remove('hidden');
 
       const activeNav = document.getElementById(`nav-${tab}`);
-      if (activeNav) activeNav.className = "flex flex-col items-center gap-1 text-indigo-400 font-semibold transition";
+      if (activeNav) activeNav.setAttribute('data-active', 'true');
 
       if (tab === 'library') {
         if (librarySubtab === 'playlists') loadUserPlaylists();
@@ -1933,14 +1897,14 @@ import { SpotiDB } from './db.js';
       const offView = document.getElementById('library-offline-view');
 
       if (subtab === 'playlists') {
-        if (plBtn) plBtn.className = "touch-target h-11 px-4 rounded-xl bg-white/10 text-white font-semibold transition";
-        if (offBtn) offBtn.className = "touch-target h-11 px-4 rounded-xl text-gray-400 hover:text-white transition";
+        if (plBtn) plBtn.setAttribute('data-active', 'true');
+        if (offBtn) offBtn.setAttribute('data-active', 'false');
         if (plView) plView.classList.remove('hidden');
         if (offView) offView.classList.add('hidden');
         loadUserPlaylists();
       } else {
-        if (offBtn) offBtn.className = "touch-target h-11 px-4 rounded-xl bg-white/10 text-white font-semibold transition";
-        if (plBtn) plBtn.className = "touch-target h-11 px-4 rounded-xl text-gray-400 hover:text-white transition";
+        if (offBtn) offBtn.setAttribute('data-active', 'true');
+        if (plBtn) plBtn.setAttribute('data-active', 'false');
         if (offView) offView.classList.remove('hidden');
         if (plView) plView.classList.add('hidden');
         loadLibrary();
@@ -2012,41 +1976,41 @@ import { SpotiDB } from './db.js';
               : (pl.thumbnail && !pl.thumbnail.includes('unsplash') ? pl.thumbnail : '');
             thumbMarkup = `
               <img id="user-pl-offline-thumb-img" src="${firstThumb}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" style="${firstThumb ? '' : 'display:none;'}" alt="pl">
-              <div class="w-full h-full bg-gradient-to-br from-indigo-600 to-purple-600 flex items-center justify-center text-white" style="${firstThumb ? 'display:none;' : ''}">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-300" style="${firstThumb ? 'display:none;' : ''}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
               </div>
             `;
           } else if (pl.is_liked_playlist) {
             badgeText = `${pl.track_count || 0} favorites`;
             thumbMarkup = `
               ${pl.thumbnail ? `<img src="${pl.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="pl">` : ''}
-              <div class="w-full h-full bg-gradient-to-br from-rose-600 to-pink-600 flex items-center justify-center text-white" style="${pl.thumbnail ? 'display:none;' : ''}">
-                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+              <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-rose-400" style="${pl.thumbnail ? 'display:none;' : ''}">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
               </div>
             `;
           } else {
             // Custom user playlist
             thumbMarkup = `
               ${pl.thumbnail ? `<img src="${pl.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="pl">` : ''}
-              <div class="w-full h-full bg-gradient-to-br from-indigo-600/40 to-purple-600/40 flex items-center justify-center text-indigo-300" style="${pl.thumbnail ? 'display:none;' : ''}">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+              <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${pl.thumbnail ? 'display:none;' : ''}">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
               </div>
             `;
           }
 
           const card = document.createElement('div');
-          card.className = "glass-card p-2.5 rounded-2xl flex items-center gap-3 hover:bg-white/10 active:scale-[0.98] transition cursor-pointer group";
+          card.className = "spoti-row group";
           card.onclick = () => openPlaylist(pl.id, true);
           const badgeElId = pl.is_offline_playlist ? 'id="user-pl-offline-badge-text"' : '';
           card.innerHTML = `
-            <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-white/5 shrink-0 shadow flex items-center justify-center">
+            <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
               ${thumbMarkup}
             </div>
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-semibold text-white line-clamp-1">${escapeHtml(pl.title || 'Untitled Playlist')}</div>
-              <div ${badgeElId} class="text-xs text-indigo-400 line-clamp-1 mt-0.5">${escapeHtml(badgeText)}</div>
+              <div class="text-sm font-medium text-white line-clamp-1">${escapeHtml(pl.title || 'Untitled Playlist')}</div>
+              <div ${badgeElId} class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(badgeText)}</div>
             </div>
-            <div class="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-gray-400 group-hover:text-emerald-400 group-hover:bg-emerald-500/10 transition shrink-0">
+            <div class="w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 group-hover:text-white transition shrink-0">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
             </div>
           `;
@@ -2059,11 +2023,11 @@ import { SpotiDB } from './db.js';
       // If no custom playlists exist, display helpful empty state
       if (customPlaylists.length === 0) {
         const emptyCard = document.createElement('div');
-        emptyCard.className = "col-span-full py-8 text-center text-gray-500 text-xs";
+        emptyCard.className = "col-span-full py-8 text-center text-zinc-500 text-xs";
         emptyCard.innerHTML = `
           No custom playlists yet.<br>
-          <button onclick="openCreatePlaylistModal()" class="mt-2.5 text-xs bg-indigo-600/30 hover:bg-indigo-600/40 text-indigo-300 font-medium px-3.5 py-1.5 rounded-xl border border-indigo-500/20">
-            + Create Your First Playlist
+          <button onclick="openCreatePlaylistModal()" class="mt-3 touch-target h-11 px-4 text-xs spoti-pill font-medium">
+            + Create Playlist
           </button>
         `;
         fragment.appendChild(emptyCard);
@@ -2327,6 +2291,18 @@ import { SpotiDB } from './db.js';
     // Alias for backwards compatibility
     const promptAddToPlaylist = promptDownloadTrack;
 
+    function promptDownloadCurrentTrack() {
+      if (currentTrack) promptDownloadTrack(currentTrack);
+    }
+
+    function openCurrentTrackContextMenu() {
+      if (currentTrack) openTrackContextMenu(currentTrack);
+    }
+
+    function goBackFromPlaylist() {
+      switchTab(activePlaylistIsUser ? 'library' : 'home');
+    }
+
     async function ensureTrackHasYtId(track) {
       if (track.id && track.id.length === 11 && !track.id.startsWith('ext_')) {
         return track.id;
@@ -2433,20 +2409,20 @@ import { SpotiDB } from './db.js';
 
       customPlaylists.forEach(pl => {
         const row = document.createElement('div');
-        row.className = "flex items-center gap-3 p-2 rounded-xl bg-white/5 hover:bg-white/10 active:scale-[0.98] transition cursor-pointer";
+        row.className = "spoti-row";
         row.onclick = () => addTrackToSpecificPlaylist(pl.id, trackPendingAddToPlaylist, pl.title);
         row.innerHTML = `
-          <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/5 shrink-0 flex items-center justify-center">
+          <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
             ${pl.thumbnail ? `<img src="${pl.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="pl">` : ''}
-            <div class="w-full h-full bg-gradient-to-br from-indigo-600/40 to-purple-600/40 flex items-center justify-center text-indigo-300" style="${pl.thumbnail ? 'display:none;' : ''}">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+            <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${pl.thumbnail ? 'display:none;' : ''}">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
             </div>
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-semibold text-white line-clamp-1">${escapeHtml(pl.title)}${pl.description ? `<span class="text-[10px] text-gray-500 font-normal ml-1.5">• ${escapeHtml(pl.description)}</span>` : ''}</div>
-            <div class="text-[11px] text-gray-400">${pl.track_count || 0} songs</div>
+            <div class="text-xs font-medium text-white line-clamp-1">${escapeHtml(pl.title)}</div>
+            <div class="text-[11px] text-zinc-400">${pl.track_count || 0} songs</div>
           </div>
-          <span class="text-xs text-emerald-400 font-medium px-2.5 py-1.5 bg-emerald-500/10 rounded-lg flex items-center gap-1.5 border border-emerald-500/20">
+          <span class="text-xs text-white font-medium px-2.5 py-1 rounded-full border border-white/[0.12] flex items-center gap-1">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg> Add
           </span>
         `;
@@ -2664,7 +2640,7 @@ import { SpotiDB } from './db.js';
         playIndicator = cardElement.querySelector('.play-indicator-slot');
         if (playIndicator) {
           originalHtml = playIndicator.innerHTML;
-          playIndicator.innerHTML = '<div class="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>';
+          playIndicator.innerHTML = '<div class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>';
           playIndicator.classList.remove('opacity-0');
         }
       }
@@ -2720,23 +2696,22 @@ import { SpotiDB } from './db.js';
 
       visible.forEach((track, i) => {
         const card = document.createElement('div');
-        card.className = "glass-card p-2.5 rounded-2xl flex items-center gap-3 hover:bg-white/10 active:scale-[0.98] transition cursor-pointer group";
+        card.className = "spoti-row group";
         card.onclick = () => resolveAndPlayTrack(track, allTrendingTracks, card);
-        const rankNum = track.rank || (i + 1);
+        const rankNum = String(track.rank || (i + 1)).padStart(2, '0');
         card.innerHTML = `
-          <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-black/40 shrink-0 shadow">
-            <img src="${track.thumbnail}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" alt="thumb" loading="lazy">
-            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-md text-[9px] font-bold text-white font-mono">#${rankNum}</span>
-            <div class="play-indicator-slot absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-              <svg class="w-5 h-5 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <span class="w-5 text-right text-xs font-mono-time text-zinc-500 shrink-0">${rankNum}</span>
+          <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-white/[0.04] shrink-0">
+            <img src="${track.thumbnail}" class="w-full h-full object-cover" alt="thumb" loading="lazy">
+            <div class="play-indicator-slot absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+              <svg class="w-4 h-4 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </div>
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
-            <div class="text-xs text-gray-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist)}</div>
-            <span class="inline-block mt-1 text-[9px] font-medium px-1.5 py-0.2 rounded bg-white/5 text-indigo-300">${escapeHtml(track.source || 'Trending')}</span>
+            <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
+            <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist)}</div>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1 shrink-0">
             ${renderDownloadBtnHtml(track)}
             ${renderContextMenuBtnHtml(track)}
           </div>
@@ -2770,28 +2745,25 @@ import { SpotiDB } from './db.js';
 
       visible.forEach((track, i) => {
         const card = document.createElement('div');
-        card.className = "glass-card p-2.5 rounded-2xl flex items-center gap-3 hover:bg-white/10 active:scale-[0.98] transition cursor-pointer group";
+        card.className = "spoti-row group";
         card.onclick = () => resolveAndPlayTrack(track, allBillboardTracks, card);
-        const rankNum = track.rank || (i + 1);
-        let badgeClass = "bg-black/60 text-white";
-        if (rankNum === 1) badgeClass = "bg-amber-400 text-black font-extrabold shadow-sm";
-        else if (rankNum <= 3) badgeClass = "bg-amber-300/90 text-black font-bold";
-        else if (rankNum <= 10) badgeClass = "bg-indigo-600/90 text-white font-bold";
+        const rawRank = track.rank || (i + 1);
+        const rankNum = String(rawRank).padStart(2, '0');
+        const rankTone = rawRank <= 3 ? "text-white font-semibold" : "text-zinc-500";
 
         card.innerHTML = `
-          <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-black/40 shrink-0 shadow">
-            <img src="${track.thumbnail}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" alt="thumb" loading="lazy">
-            <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded ${badgeClass} text-[9px] font-mono">#${rankNum}</span>
-            <div class="play-indicator-slot absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-              <svg class="w-5 h-5 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <span class="w-5 text-right text-xs font-mono-time ${rankTone} shrink-0">${rankNum}</span>
+          <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-white/[0.04] shrink-0">
+            <img src="${track.thumbnail}" class="w-full h-full object-cover" alt="thumb" loading="lazy">
+            <div class="play-indicator-slot absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+              <svg class="w-4 h-4 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </div>
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
-            <div class="text-xs text-gray-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist)}</div>
-            ${track.weeks_on_chart ? `<span class="text-[10px] text-amber-300/80 mt-0.5 block font-mono">${escapeHtml(track.weeks_on_chart)} wks on chart</span>` : ''}
+            <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
+            <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist)}${track.weeks_on_chart ? ` · <span class="text-zinc-500 font-mono-time">${escapeHtml(track.weeks_on_chart)}w</span>` : ''}</div>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1 shrink-0">
             ${renderDownloadBtnHtml(track)}
             ${renderContextMenuBtnHtml(track)}
           </div>
@@ -2882,22 +2854,20 @@ import { SpotiDB } from './db.js';
           newReleasesContainer.innerHTML = '';
           data.new_releases.forEach((track) => {
             const card = document.createElement('div');
-            card.className = "glass-card p-2.5 rounded-2xl flex items-center gap-3 hover:bg-white/10 active:scale-[0.98] transition cursor-pointer group";
+            card.className = "spoti-row group";
             card.onclick = () => resolveAndPlayTrack(track, data.new_releases, card);
             card.innerHTML = `
-              <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-black/40 shrink-0 shadow">
-                <img src="${track.thumbnail}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" alt="thumb" loading="lazy">
-                <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-purple-600/90 text-[9px] font-bold text-white uppercase tracking-wider">New</span>
-                <div class="play-indicator-slot absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-                  <svg class="w-5 h-5 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-white/[0.04] shrink-0">
+                <img src="${track.thumbnail}" class="w-full h-full object-cover" alt="thumb" loading="lazy">
+                <div class="play-indicator-slot absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                  <svg class="w-4 h-4 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                 </div>
               </div>
               <div class="min-w-0 flex-1">
-                <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
-                <div class="text-xs text-gray-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist)}</div>
-                ${track.release_date ? `<span class="text-[10px] text-purple-300/80 mt-0.5 block font-mono">${escapeHtml(track.release_date)}</span>` : ''}
+                <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
+                <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist)}${track.release_date ? ` · <span class="text-zinc-500 font-mono-time">${escapeHtml(track.release_date)}</span>` : ''}</div>
               </div>
-              <div class="flex items-center gap-1">
+              <div class="flex items-center gap-1 shrink-0">
                 ${renderDownloadBtnHtml(track)}
                 ${renderContextMenuBtnHtml(track)}
               </div>
@@ -2906,18 +2876,20 @@ import { SpotiDB } from './db.js';
           });
         }
 
-        // 4. Render Genres & Moods (Deezer Grid)
+        // 4. Render Genres & Moods
         if (genresContainer && data.genres) {
           genresContainer.innerHTML = '';
           data.genres.forEach(g => {
             const card = document.createElement('div');
-            card.className = "relative h-24 rounded-2xl overflow-hidden p-3 flex flex-col justify-between cursor-pointer group active:scale-[0.98] transition shadow";
+            card.className = "relative h-24 rounded-xl overflow-hidden p-3 flex flex-col justify-end cursor-pointer group active:scale-[0.98] transition border border-white/[0.08]";
             card.onclick = () => openGenreTracks(g);
             card.innerHTML = `
-              <img src="${g.picture}" class="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition duration-500" alt="${g.name}" loading="lazy">
-              <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent"></div>
-              <span class="relative self-end text-[10px] font-semibold text-white/90 bg-white/20 backdrop-blur-md px-2 py-0.5 rounded-full">${(g.tracks || []).length} Hits</span>
-              <span class="relative text-sm font-bold text-white tracking-wide">${escapeHtml(g.name)}</span>
+              <img src="${g.picture}" class="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-500" alt="${escapeHtml(g.name)}" loading="lazy">
+              <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent"></div>
+              <div class="relative">
+                <div class="text-sm font-semibold text-white tracking-tight leading-tight">${escapeHtml(g.name)}</div>
+                <div class="text-[11px] text-zinc-300 font-mono-time mt-0.5">${(g.tracks || []).length} tracks</div>
+              </div>
             `;
             genresContainer.appendChild(card);
           });
@@ -2960,22 +2932,22 @@ import { SpotiDB } from './db.js';
       listEl.innerHTML = '';
       tracks.forEach((t, i) => {
         const row = document.createElement('div');
-        row.className = "glass-card p-2.5 rounded-2xl flex items-center gap-3 hover:bg-white/10 active:scale-[0.99] transition cursor-pointer group";
+        row.className = "spoti-row group";
         row.onclick = () => resolveAndPlayTrack(t, tracks, row);
         row.innerHTML = `
-          <span class="w-5 text-center text-xs font-mono font-bold text-gray-400 group-hover:text-indigo-400">${i + 1}</span>
-          <div class="relative w-11 h-11 rounded-xl overflow-hidden bg-black/40 shrink-0 shadow">
+          <span class="w-5 text-right text-xs font-mono-time text-zinc-500 shrink-0">${String(i + 1).padStart(2, '0')}</span>
+          <div class="relative w-11 h-11 rounded-lg overflow-hidden bg-white/[0.04] shrink-0">
             <img src="${t.thumbnail || genre.picture}" class="w-full h-full object-cover" alt="art" loading="lazy">
-            <div class="play-indicator-slot absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+            <div class="play-indicator-slot absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
               <svg class="w-4 h-4 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
             </div>
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
-            <div class="text-[11px] text-gray-400 line-clamp-1">${escapeHtml(t.artist)}</div>
+            <div class="text-xs font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
+            <div class="text-[11px] text-zinc-400 line-clamp-1">${escapeHtml(t.artist)}</div>
           </div>
-          <span class="text-[11px] text-gray-400 font-mono px-1">${t.duration || ''}</span>
-          <div class="flex items-center gap-1">
+          <span class="text-[11px] text-zinc-500 font-mono-time px-1">${t.duration || ''}</span>
+          <div class="flex items-center gap-1 shrink-0">
             ${renderDownloadBtnHtml(t)}
             ${renderContextMenuBtnHtml(t)}
           </div>
@@ -3036,11 +3008,10 @@ import { SpotiDB } from './db.js';
       currentSuggestions.forEach((s, idx) => {
         const item = document.createElement('div');
         item.id = `search-sug-${idx}`;
-        item.className = "px-4 py-2.5 text-xs text-gray-200 hover:bg-white/10 flex items-center gap-3 cursor-pointer transition active:bg-indigo-600/30";
+        item.className = "px-4 py-2.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-3 cursor-pointer transition min-h-[44px]";
         item.innerHTML = `
-          <svg class="w-3.5 h-3.5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <svg class="w-3.5 h-3.5 text-zinc-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
           <span class="line-clamp-1 flex-1 font-medium">${escapeHtml(s)}</span>
-          <span class="text-[10px] text-gray-500">search</span>
         `;
         item.onclick = () => selectSuggestion(s);
         dropdown.appendChild(item);
@@ -3113,12 +3084,10 @@ import { SpotiDB } from './db.js';
 
     function setSearchFilter(filter) {
       currentSearchFilter = filter;
-      document.getElementById('filter-songs').className = filter === 'songs' 
-        ? "px-3.5 py-1.5 rounded-full bg-indigo-600 text-white font-medium transition" 
-        : "px-3.5 py-1.5 rounded-full bg-white/10 text-gray-300 font-medium transition";
-      document.getElementById('filter-playlists').className = filter === 'playlists' 
-        ? "px-3.5 py-1.5 rounded-full bg-indigo-600 text-white font-medium transition" 
-        : "px-3.5 py-1.5 rounded-full bg-white/10 text-gray-300 font-medium transition";
+      const songsBtn = document.getElementById('filter-songs');
+      const playlistsBtn = document.getElementById('filter-playlists');
+      if (songsBtn) songsBtn.setAttribute('data-active', filter === 'songs' ? 'true' : 'false');
+      if (playlistsBtn) playlistsBtn.setAttribute('data-active', filter === 'playlists' ? 'true' : 'false');
       hideSearchSuggestions();
       performSearch();
     }
@@ -3142,41 +3111,38 @@ import { SpotiDB } from './db.js';
 
         data.results.forEach(item => {
           const row = document.createElement('div');
-          row.className = "glass-card p-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/10 active:scale-[0.99] transition cursor-pointer";
+          row.className = "spoti-row";
           
           if (item.type === 'playlist') {
             row.onclick = () => openPlaylist(item.id, false);
             row.innerHTML = `
-              <img src="${item.thumbnail}" class="w-12 h-12 rounded-lg object-cover" alt="thumb">
+              <img src="${item.thumbnail}" class="w-12 h-12 rounded-lg object-cover shrink-0 bg-white/[0.04]" alt="thumb">
               <div class="min-w-0 flex-1">
-                <div class="text-sm font-semibold text-white line-clamp-1">${escapeHtml(item.title)}</div>
-                <div class="text-xs text-gray-400 line-clamp-1">Playlist • ${escapeHtml(item.artist)}</div>
+                <div class="text-sm font-medium text-white line-clamp-1">${escapeHtml(item.title)}</div>
+                <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">Playlist · ${escapeHtml(item.artist)}</div>
               </div>
-              <span class="text-xs text-indigo-400 px-2.5 py-1 bg-white/5 rounded-lg">View</span>
+              <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
             `;
           } else {
             const isLiked = userLikedTrackIds.has(item.id);
             registerTrack(item);
             row.onclick = () => playTrackFromList(item, [item], 'search', 'Search: ' + item.title);
             row.innerHTML = `
-              <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-white/5 shrink-0 flex items-center justify-center">
+              <div class="relative w-12 h-12 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
                 ${item.thumbnail ? `<img src="${item.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="art">` : ''}
-                <div class="w-full h-full bg-gradient-to-br from-indigo-600/30 to-purple-600/30 flex items-center justify-center text-indigo-300" style="${item.thumbnail ? 'display:none;' : ''}">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+                <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${item.thumbnail ? 'display:none;' : ''}">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
                 </div>
               </div>
               <div class="min-w-0 flex-1">
-                <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(item.title)}</span>${renderEqIndicatorHtml(item.id, item.title)}</div>
-                <div class="text-xs text-gray-400 line-clamp-1">${escapeHtml(item.artist)} • ${escapeHtml(item.duration)}</div>
+                <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(item.title)}</span>${renderEqIndicatorHtml(item.id, item.title)}</div>
+                <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(item.artist)}${item.duration ? ` · <span class="font-mono-time text-zinc-500">${escapeHtml(item.duration)}</span>` : ''}</div>
               </div>
-              <div class="flex items-center gap-1">
-                <!-- Like -->
-                <button data-action="toggle-like" data-track-id="${escapeHtml(item.id)}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/10 active:scale-95 transition ${isLiked ? 'text-red-500' : 'text-gray-400 hover:text-red-400'}" title="Like">
-                  <svg class="w-4 h-4" ${isLiked ? 'fill="currentColor"' : 'fill="none"'} stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+              <div class="flex items-center gap-1 shrink-0">
+                <button data-action="toggle-like" data-track-id="${escapeHtml(item.id)}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/10 transition ${isLiked ? 'text-rose-500' : 'text-zinc-400 hover:text-rose-400'}" title="Like">
+                  <svg class="w-4 h-4" ${isLiked ? 'fill="currentColor"' : 'fill="none"'} stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
                 </button>
-                <!-- Unified Download / Add to Playlist / Progress Ring -->
                 ${renderDownloadBtnHtml(item)}
-                <!-- More Context Options -->
                 ${renderContextMenuBtnHtml(item)}
               </div>
             `;
@@ -3286,41 +3252,45 @@ import { SpotiDB } from './db.js';
           registerTrack(t);
           const tid = escapeHtml(t.id);
           const row = document.createElement('div');
-          row.className = "glass-card p-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/10 active:scale-[0.99] transition cursor-pointer";
+          row.className = "spoti-row";
           row.onclick = () => playTrackFromList(t, mergedTracks, 'playlist', 'Downloaded Songs');
 
           let badgeMarkup = '';
           if (t.isOnDevice) {
-            badgeMarkup = `<span class="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 font-medium inline-flex items-center gap-1"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>On Device</span>`;
+            badgeMarkup = `<span class="text-[11px] text-emerald-400 font-medium inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>On Device</span>`;
           } else {
-            badgeMarkup = `<button data-action="save-offline" data-track-id="${tid}" class="text-[10px] text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium inline-flex items-center gap-1 transition"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>Save Offline</button>`;
+            badgeMarkup = `<span class="text-[11px] text-zinc-500 font-medium">Synced</span>`;
           }
 
+          const saveOfflineBtnHtml = t.isOnDevice ? '' : `
+              <button data-action="save-offline" data-track-id="${tid}" data-dl-btn="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Download to Device" aria-label="Download to Device">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              </button>`;
+
           row.innerHTML = `
-            <span class="text-xs font-mono text-gray-500 w-4">${i + 1}</span>
-            <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/5 shrink-0 flex items-center justify-center">
+            <span class="text-xs font-mono-time text-zinc-500 w-5 text-right shrink-0">${String(i + 1).padStart(2, '0')}</span>
+            <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
               ${t.thumbnail ? `<img src="${t.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="art">` : ''}
-              <div class="w-full h-full bg-gradient-to-br from-indigo-600/30 to-purple-600/30 flex items-center justify-center text-indigo-300" style="${t.thumbnail ? 'display:none;' : ''}">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+              <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${t.thumbnail ? 'display:none;' : ''}">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
               </div>
             </div>
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
-              <div class="text-xs text-gray-400 line-clamp-1 flex items-center gap-2 mt-0.5">
+              <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
+              <div class="text-xs text-zinc-400 line-clamp-1 flex items-center gap-2 mt-0.5">
                 <span class="truncate max-w-[120px]">${escapeHtml(t.artist || 'Unknown')}</span>
-                <span>•</span>
+                <span>·</span>
                 ${badgeMarkup}
               </div>
             </div>
-            <div class="flex items-center gap-1">
-              <!-- Add to Playlist -->
-              <button data-action="add-to-playlist" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-emerald-400 hover:text-emerald-300 hover:bg-white/5 active:scale-95 transition" title="Add to Playlist">
+            <div class="flex items-center gap-1 shrink-0">
+              ${saveOfflineBtnHtml}
+              <button data-action="add-to-playlist" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Add to Playlist">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
               </button>
               ${renderContextMenuBtnHtml(t)}
-              <!-- Delete from Library -->
-              <button data-action="delete-offline" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-red-400 hover:text-red-300 hover:bg-white/5 active:scale-95 transition" title="Delete Track">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              <button data-action="delete-offline" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition" title="Delete Track">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
               </button>
             </div>
           `;
@@ -3407,41 +3377,39 @@ import { SpotiDB } from './db.js';
         const isDownloaded = offlineTrackIdSet.has(t.id) || (t.original_id && offlineTrackIdSet.has(t.original_id));
         const isLiked = userLikedTrackIds.has(t.id) || (t.original_id && userLikedTrackIds.has(t.original_id));
         const row = document.createElement('div');
-        row.className = "glass-card p-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/10 active:scale-[0.99] transition cursor-pointer";
+        row.className = "spoti-row";
         row.onclick = () => playTrackFromList(t, data.tracks);
 
         let actionButtonsHtml = '';
         if (isUserPlaylist) {
-          // User custom playlist: if downloaded show "On Phone" badge, otherwise offer download button
           actionButtonsHtml = `
-            ${isDownloaded ? '<span class="text-xs text-emerald-400 font-medium px-2.5 py-1 bg-emerald-500/10 rounded-full border border-emerald-500/20">On Phone</span>' : renderDownloadBtnHtml(t)}
-            <button data-action="remove-from-playlist" data-playlist-id="${escapeHtml(playlistId)}" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-red-400 hover:text-red-300 hover:bg-white/5 active:scale-95 transition" title="Remove from Playlist">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            ${isDownloaded ? '<span class="text-[11px] text-emerald-400 font-medium px-2 inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Offline</span>' : renderDownloadBtnHtml(t)}
+            <button data-action="remove-from-playlist" data-playlist-id="${escapeHtml(playlistId)}" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition" title="Remove from Playlist">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             </button>
           `;
         } else {
-          // System / Explore playlist: show like and download
           actionButtonsHtml = `
-            <button data-action="toggle-like" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/5 active:scale-95 transition ${isLiked ? 'text-red-500' : 'text-gray-400 hover:text-red-400'}" title="Like">
-              <svg class="w-4 h-4" ${isLiked ? 'fill="currentColor"' : 'fill="none"'} stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+            <button data-action="toggle-like" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full hover:bg-white/10 transition ${isLiked ? 'text-rose-500' : 'text-zinc-400 hover:text-rose-400'}" title="Like">
+              <svg class="w-4 h-4" ${isLiked ? 'fill="currentColor"' : 'fill="none"'} stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
             </button>
             ${renderDownloadBtnHtml(t)}
           `;
         }
 
         row.innerHTML = `
-          <span class="text-xs font-mono text-gray-500 w-4">${i + 1}</span>
-          <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/5 shrink-0 flex items-center justify-center">
+          <span class="text-xs font-mono-time text-zinc-500 w-5 text-right shrink-0">${String(i + 1).padStart(2, '0')}</span>
+          <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
             ${t.thumbnail ? `<img src="${t.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="art">` : ''}
-            <div class="w-full h-full bg-gradient-to-br from-indigo-600/30 to-purple-600/30 flex items-center justify-center text-indigo-300" style="${t.thumbnail ? 'display:none;' : ''}">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+            <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${t.thumbnail ? 'display:none;' : ''}">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
             </div>
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
-            <div class="text-xs text-gray-400 line-clamp-1">${escapeHtml(t.artist || 'Unknown')}</div>
+            <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
+            <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(t.artist || 'Unknown')}</div>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1 shrink-0">
             ${actionButtonsHtml}
             ${renderContextMenuBtnHtml(t)}
           </div>
@@ -3581,29 +3549,26 @@ import { SpotiDB } from './db.js';
           registerTrack(track);
           const tid = escapeHtml(track.id);
           const row = document.createElement('div');
-          row.className = "glass-card p-3 rounded-2xl flex items-center justify-between gap-3 hover:bg-white/10 active:scale-[0.99] transition cursor-pointer";
+          row.className = "spoti-row";
           row.onclick = () => playTrackFromList(track, tracks);
           row.innerHTML = `
-            <div class="relative w-11 h-11 rounded-xl overflow-hidden bg-white/5 shrink-0 flex items-center justify-center">
+            <div class="relative w-11 h-11 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
               ${track.thumbnail ? `<img src="${track.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="art">` : ''}
-              <div class="w-full h-full bg-gradient-to-br from-indigo-600/30 to-purple-600/30 flex items-center justify-center text-indigo-300" style="${track.thumbnail ? 'display:none;' : ''}">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+              <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${track.thumbnail ? 'display:none;' : ''}">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
               </div>
             </div>
             <div class="min-w-0 flex-1">
-              <div class="text-sm font-semibold text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
-              <div class="text-xs text-gray-400 line-clamp-1">${escapeHtml(track.artist || 'Unknown')} • ${escapeHtml(track.sizeFormatted || 'Offline')}</div>
+              <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(track.title)}</span>${renderEqIndicatorHtml(track.id, track.title)}</div>
+              <div class="text-xs text-zinc-400 line-clamp-1 mt-0.5">${escapeHtml(track.artist || 'Unknown')} · <span class="font-mono-time text-zinc-500">${escapeHtml(track.sizeFormatted || 'Offline')}</span></div>
             </div>
-            <div class="flex items-center gap-1">
-              <span class="text-xs text-emerald-400 font-medium px-2.5 py-1 bg-emerald-500/10 rounded-full border border-emerald-500/20">On Phone</span>
-              <!-- Add to Playlist -->
-              <button data-action="add-to-playlist" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-emerald-400 hover:text-emerald-300 hover:bg-white/5 active:scale-95 transition" title="Add to Playlist">
+            <div class="flex items-center gap-1 shrink-0">
+              <button data-action="add-to-playlist" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Add to Playlist">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
               </button>
               ${renderContextMenuBtnHtml(track)}
-              <!-- Delete from Device -->
-              <button data-action="delete-offline" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-red-400 hover:text-red-300 hover:bg-white/5 active:scale-95 transition" title="Delete from Device">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              <button data-action="delete-offline" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition" title="Delete from Device">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
               </button>
             </div>
           `;
@@ -3809,9 +3774,20 @@ import { SpotiDB } from './db.js';
         let blob = track.blob;
         if (!blob) {
           try {
-            const offline = await SpotiDB.getTrack(track.id);
+            let offline = await SpotiDB.getTrack(track.id);
+            if (!offline && track.yt_id && track.yt_id !== track.id) {
+              offline = await SpotiDB.getTrack(track.yt_id);
+            }
+            if (!offline && track.original_id && track.original_id !== track.id) {
+              offline = await SpotiDB.getTrack(track.original_id);
+            }
             if (offline && offline.blob) {
               blob = offline.blob;
+              track.isOnDevice = true;
+              if (track.id) offlineTrackIdSet.add(track.id);
+              if (offline.id) offlineTrackIdSet.add(offline.id);
+              if (offline.original_id) offlineTrackIdSet.add(offline.original_id);
+              syncDrawerDownloadState(track);
             }
           } catch (e) {}
         }
@@ -3843,6 +3819,7 @@ import { SpotiDB } from './db.js';
             let targetId = track.id;
             if (typeof ensureTrackHasYtId === 'function') {
               targetId = await ensureTrackHasYtId(track);
+              syncDrawerDownloadState(track);
             }
             if (thisSeq !== currentTrackLoadSeq) return;
 
@@ -3879,6 +3856,26 @@ import { SpotiDB } from './db.js';
       }
     }
 
+    function isTrackDownloaded(track) {
+      if (!track) return false;
+      return (
+        offlineTrackIdSet.has(track.id) ||
+        !!(track.original_id && offlineTrackIdSet.has(track.original_id)) ||
+        !!(track.yt_id && offlineTrackIdSet.has(track.yt_id)) ||
+        !!track.blob ||
+        !!track.is_local ||
+        !!track.isOnDevice
+      );
+    }
+
+    function syncDrawerDownloadState(track) {
+      const downloaded = isTrackDownloaded(track);
+      const dlBtn = document.getElementById('drawer-download-btn');
+      const dlBadge = document.getElementById('drawer-downloaded-badge');
+      if (dlBtn) dlBtn.classList.toggle('hidden', downloaded);
+      if (dlBadge) dlBadge.classList.toggle('hidden', !downloaded);
+    }
+
     function updateUIForTrack(track) {
       document.getElementById('mini-player').classList.remove('hidden');
       document.getElementById('mini-title').innerText = track.title;
@@ -3889,25 +3886,16 @@ import { SpotiDB } from './db.js';
       document.getElementById('drawer-artist').innerText = track.artist;
       document.getElementById('drawer-thumb').src = track.thumbnail;
 
-      // Extract dominant color and cast ambient aura (Milestone 1)
+      // Extract dominant color for subtle atmospheric aura (zero neon spill)
       extractDominantColor(track.thumbnail, (rgbColor, rgbaColor) => {
         const drawer = document.getElementById('now-playing-drawer');
         if (drawer) {
           drawer.style.setProperty('--ambient-glow', rgbaColor);
-          drawer.style.background = `radial-gradient(circle at 50% 25%, ${rgbaColor} 0%, rgba(13, 14, 20, 0.96) 72%), #0d0e14`;
-        }
-        const drawerThumb = document.getElementById('drawer-thumb');
-        if (drawerThumb) {
-          drawerThumb.style.boxShadow = `0 24px 48px -12px ${rgbaColor}`;
-        }
-        const miniCard = document.querySelector('#mini-player .glass-card');
-        if (miniCard) {
-          miniCard.style.borderColor = rgbaColor;
-          miniCard.style.boxShadow = `0 10px 25px -5px ${rgbaColor}`;
+          drawer.style.background = `radial-gradient(circle at 50% 22%, ${rgbaColor} 0%, rgba(0, 0, 0, 0.98) 72%), #000000`;
         }
         const miniProg = document.getElementById('mini-progress-bar');
         if (miniProg) {
-          miniProg.style.backgroundColor = rgbColor;
+          miniProg.style.backgroundColor = '#ffffff';
         }
       });
 
@@ -3915,13 +3903,8 @@ import { SpotiDB } from './db.js';
       const miniBar = document.getElementById('mini-progress-bar');
       if (miniBar) miniBar.style.width = '0%';
 
-      // Dynamic download button visibility in now playing drawer:
-      // Hide if already downloaded to phone, show if streaming so user can listen first then download
-      const isDownloaded = offlineTrackIdSet.has(track.id) || !!track.blob || !!track.is_local;
-      const dlBtn = document.getElementById('drawer-download-btn');
-      if (dlBtn) {
-        dlBtn.classList.toggle('hidden', isDownloaded);
-      }
+      // Dynamic download button / downloaded checkmark in now playing drawer
+      syncDrawerDownloadState(track);
 
       // Apply current playback speed
       if (audio) audio.playbackRate = playbackSpeed;
@@ -4023,6 +4006,7 @@ import { SpotiDB } from './db.js';
       triggerHaptic('light');
       if (audio.currentTime > 3) {
         audio.currentTime = 0;
+        updateMediaSessionPositionState();
         return;
       }
       if (queue.length === 0) return;
@@ -4039,7 +4023,8 @@ import { SpotiDB } from './db.js';
 
     function toggleShuffle() {
       isShuffle = !isShuffle;
-      document.getElementById('shuffle-btn').classList.toggle('text-indigo-400', isShuffle);
+      const shuffleBtn = document.getElementById('shuffle-btn');
+      if (shuffleBtn) shuffleBtn.setAttribute('data-active', isShuffle ? 'true' : 'false');
       if (isShuffle) {
         initShuffledQueue();
       }
@@ -4049,12 +4034,9 @@ import { SpotiDB } from './db.js';
     function toggleRepeat() {
       repeatMode = (repeatMode + 1) % 3;
       const btn = document.getElementById('repeat-btn');
-      if (repeatMode === 0) {
-        btn.className = "text-gray-400 hover:text-white p-2";
-      } else if (repeatMode === 1) {
-        btn.className = "text-indigo-400 font-bold p-2";
-      } else {
-        btn.className = "text-purple-400 font-bold p-2";
+      if (btn) {
+        btn.setAttribute('data-active', repeatMode > 0 ? 'true' : 'false');
+        btn.setAttribute('title', repeatMode === 2 ? 'Repeat One' : repeatMode === 1 ? 'Repeat All' : 'Repeat Off');
       }
       schedulePreloadNextTrack(1000);
     }
@@ -4106,17 +4088,37 @@ import { SpotiDB } from './db.js';
         }
       });
 
+      audio.addEventListener('loadedmetadata', () => {
+        if (currentTrack) updateMediaSession(currentTrack);
+        setupMediaSession();
+        updateMediaSessionPositionState();
+      });
+
       audio.addEventListener('playing', () => {
         isPlaying = true;
         isPlaybackBuffering = false;
         updatePlayPauseIcons(true);
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.playbackState = 'playing';
+        }
+        if (currentTrack) updateMediaSession(currentTrack);
+        setupMediaSession();
+        updateMediaSessionPositionState();
       });
 
       audio.addEventListener('pause', () => {
         if (!isPlaybackBuffering) {
           isPlaying = false;
           updatePlayPauseIcons(false);
+          if ('mediaSession' in navigator) {
+            navigator.mediaSession.playbackState = 'paused';
+          }
+          updateMediaSessionPositionState();
         }
+      });
+
+      audio.addEventListener('seeked', () => {
+        updateMediaSessionPositionState();
       });
 
       audio.addEventListener('waiting', () => {
@@ -4140,6 +4142,7 @@ import { SpotiDB } from './db.js';
       const pct = document.getElementById('seek-slider').value;
       if (audio.duration) {
         audio.currentTime = (pct / 100) * audio.duration;
+        updateMediaSessionPositionState();
       }
       isSeeking = false;
     }
@@ -4241,40 +4244,31 @@ import { SpotiDB } from './db.js';
       // -------------------------------------------------------------
       if (nextTrack) {
         const nextCard = document.createElement('div');
-        nextCard.className = "mb-3 p-3 rounded-2xl bg-gradient-to-r from-emerald-950/30 via-slate-900/60 to-emerald-950/30 border border-emerald-500/20 shadow-lg shadow-black/40 flex items-center justify-between gap-3 group";
+        nextCard.className = "mb-2 p-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-between gap-3 group";
 
         let badgeText = "Next in Line";
-        let badgeStyle = "bg-white/10 text-gray-300 border-white/10";
         if (nextTrack._source === 'user_queue') {
-          badgeText = "Next (Queued by You)";
-          badgeStyle = "bg-purple-500/20 text-purple-300 border-purple-500/30";
+          badgeText = "Queued";
         } else if (nextTrack._source === 'radio') {
-          badgeText = "Next (Radio Autoplay)";
-          badgeStyle = "bg-amber-500/20 text-amber-300 border-amber-500/30";
+          badgeText = "Radio";
         } else if (activePlaylistId === 'user_pl_offline_downloads' || nextTrack.isOnDevice || nextTrack.blob) {
-          badgeText = "Next (Downloaded Library)";
-          badgeStyle = "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+          badgeText = "On Device";
         }
 
         nextCard.innerHTML = `
           <div class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer" onclick="playNext()">
-            <div class="relative w-12 h-12 rounded-xl overflow-hidden bg-black/50 shrink-0 border border-white/10 shadow">
-              <img src="${nextTrack.thumbnail}" class="w-full h-full object-cover group-hover:scale-105 transition" alt="art" onerror="this.src='https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&q=80'">
-              <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-                <svg class="w-5 h-5 fill-white ml-0.5" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-              </div>
+            <div class="relative w-11 h-11 rounded-lg overflow-hidden bg-white/[0.04] shrink-0">
+              <img src="${nextTrack.thumbnail || FALLBACK_THUMB_SVG}" class="w-full h-full object-cover" alt="art" onerror="this.src=FALLBACK_THUMB_SVG">
             </div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 mb-0.5">
-                <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${badgeStyle}">${badgeText}</span>
-              </div>
-              <div class="text-sm font-semibold text-white line-clamp-1 group-hover:text-emerald-300 transition">${nextTrack.title}</div>
-              <div class="text-xs text-gray-400 line-clamp-1">${nextTrack.artist}</div>
+              <div class="text-[10px] font-mono-time uppercase tracking-wider text-zinc-400 mb-0.5">${badgeText}</div>
+              <div class="text-sm font-medium text-white line-clamp-1">${escapeHtml(nextTrack.title)}</div>
+              <div class="text-xs text-zinc-400 line-clamp-1">${escapeHtml(nextTrack.artist)}</div>
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0 pl-2">
-            <span class="text-gray-400 font-mono text-[11px]">${nextTrack.duration || ''}</span>
-            <button onclick="playNext()" class="touch-target w-11 h-11 flex items-center justify-center text-emerald-400 hover:text-white rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 active:scale-95 transition" title="Skip to this song">
+            <span class="text-zinc-500 font-mono-time text-[11px]">${nextTrack.duration || ''}</span>
+            <button onclick="playNext()" class="touch-target w-11 h-11 flex items-center justify-center text-zinc-300 hover:text-white rounded-full hover:bg-white/10 transition" title="Skip to this song">
               <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
             </button>
           </div>
@@ -4285,25 +4279,25 @@ import { SpotiDB } from './db.js';
       // Helper to render an item row
       function createTrackRow(item) {
         const row = document.createElement('div');
-        row.className = "flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 active:scale-[0.99] transition cursor-pointer text-xs group";
+        row.className = "spoti-row text-xs group";
         row.onclick = () => {
           queueIndex = item._realIdx;
           loadAndPlayTrack(item);
         };
         row.innerHTML = `
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            <img src="${item.thumbnail}" class="w-8 h-8 rounded-lg object-cover bg-black/40 shrink-0" alt="art" onerror="this.src='https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&q=80'">
+            <img src="${item.thumbnail || FALLBACK_THUMB_SVG}" class="w-9 h-9 rounded-lg object-cover bg-white/[0.04] shrink-0" alt="art" onerror="this.src=FALLBACK_THUMB_SVG">
             <div class="min-w-0 flex-1">
               <div class="font-medium text-white line-clamp-1 flex items-center gap-1.5">
                 <span class="truncate">${escapeHtml(item.title)}</span>
                 ${renderEqIndicatorHtml(item.id, item.title)}
               </div>
-              <div class="text-[11px] text-gray-400 line-clamp-1">${escapeHtml(item.artist)}</div>
+              <div class="text-[11px] text-zinc-400 line-clamp-1">${escapeHtml(item.artist)}</div>
             </div>
           </div>
           <div class="flex items-center gap-2 pl-2">
-            <span class="text-gray-500 font-mono text-[10px]">${item.duration || ''}</span>
-            <button data-action="remove-from-queue" data-queue-idx="${item._realIdx}" class="touch-target w-9 h-9 flex items-center justify-center text-gray-500 hover:text-red-400 rounded-lg hover:bg-white/10 transition" title="Remove from queue">
+            <span class="text-zinc-500 font-mono-time text-[10px]">${item.duration || ''}</span>
+            <button data-action="remove-from-queue" data-queue-idx="${item._realIdx}" class="touch-target w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-red-400 rounded-full hover:bg-white/10 transition" title="Remove from queue">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
           </div>
@@ -4315,24 +4309,24 @@ import { SpotiDB } from './db.js';
       function createRadioItemRow(item) {
         registerTrack(item);
         const row = document.createElement('div');
-        row.className = "flex items-center justify-between p-2 rounded-xl bg-white/[0.03] hover:bg-white/10 active:scale-[0.99] transition cursor-pointer text-xs group";
+        row.className = "spoti-row text-xs group";
         row.onclick = () => {
           queueIndex = item._realIdx;
           loadAndPlayTrack(item);
         };
         row.innerHTML = `
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            <img src="${item.thumbnail}" class="w-8 h-8 rounded-lg object-cover bg-black/40 shrink-0" alt="art" onerror="this.src='https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&q=80'">
+            <img src="${item.thumbnail || FALLBACK_THUMB_SVG}" class="w-9 h-9 rounded-lg object-cover bg-white/[0.04] shrink-0" alt="art" onerror="this.src=FALLBACK_THUMB_SVG">
             <div class="min-w-0 flex-1">
               <div class="font-medium text-white line-clamp-1 flex items-center gap-1.5">
                 <span class="truncate">${escapeHtml(item.title)}</span>
               </div>
-              <div class="text-[11px] text-gray-400 line-clamp-1">${escapeHtml(item.artist)}</div>
+              <div class="text-[11px] text-zinc-400 line-clamp-1">${escapeHtml(item.artist)}</div>
             </div>
           </div>
           <div class="flex items-center gap-1 pl-2">
-            <span class="text-gray-500 font-mono text-[10px] mr-1">${item.duration || ''}</span>
-            <button data-action="play-next" data-track-id="${escapeHtml(item.id)}" class="touch-target h-9 px-2 text-emerald-400 hover:text-emerald-200 rounded-lg hover:bg-emerald-500/20 transition flex items-center gap-1 text-[11px] font-medium" title="Play next">
+            <span class="text-zinc-500 font-mono-time text-[10px] mr-1">${item.duration || ''}</span>
+            <button data-action="play-next" data-track-id="${escapeHtml(item.id)}" class="touch-target h-9 px-2 text-zinc-300 hover:text-white rounded-full hover:bg-white/10 transition flex items-center gap-1 text-[11px] font-medium" title="Play next">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
             </button>
           </div>
@@ -4346,7 +4340,7 @@ import { SpotiDB } from './db.js';
       const restOfUserQueued = userQueued.filter(t => !nextTrack || t.id !== nextTrack.id);
       if (restOfUserQueued.length > 0) {
         const userHeader = document.createElement('div');
-        userHeader.className = "text-[11px] font-semibold text-purple-400 uppercase tracking-wider mt-3 mb-1.5 flex items-center justify-between";
+        userHeader.className = "text-[11px] font-medium text-zinc-400 uppercase tracking-wider mt-3 mb-1.5 flex items-center justify-between";
         userHeader.innerHTML = `<span>Queue (${restOfUserQueued.length})</span>`;
         fragment.appendChild(userHeader);
 
@@ -4361,7 +4355,7 @@ import { SpotiDB } from './db.js';
       const restOfPlaylist = playlistUpcoming.filter(t => !nextTrack || t.id !== nextTrack.id);
       if (restOfPlaylist.length > 0) {
         const plHeader = document.createElement('div');
-        plHeader.className = "text-[11px] font-semibold text-gray-400 uppercase tracking-wider mt-3 mb-1.5 flex items-center justify-between";
+        plHeader.className = "text-[11px] font-medium text-zinc-400 uppercase tracking-wider mt-3 mb-1.5 flex items-center justify-between";
         const plLabel = (activePlaylistId === 'user_pl_offline_downloads') ? 'Downloaded Songs' : 'Playlist';
         plHeader.innerHTML = `<span>Upcoming in ${plLabel} (${restOfPlaylist.length})</span>`;
         fragment.appendChild(plHeader);
@@ -4377,13 +4371,10 @@ import { SpotiDB } from './db.js';
       const restOfRadio = radioUpcoming.filter(t => !nextTrack || t.id !== nextTrack.id);
       if (restOfRadio.length > 0) {
         const radioHeader = document.createElement('div');
-        radioHeader.className = "text-[11px] font-semibold text-amber-400/90 uppercase tracking-wider mt-4 mb-2 flex items-center justify-between";
+        radioHeader.className = "text-[11px] font-medium text-zinc-400 uppercase tracking-wider mt-4 mb-2 flex items-center justify-between";
         radioHeader.innerHTML = `
-          <span class="flex items-center gap-1.5">
-            <svg class="w-3.5 h-3.5 text-amber-400 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-            <span>Radio • Similar Tracks</span>
-          </span>
-          <span class="text-[10px] text-gray-500 font-mono font-normal">Autoplay on</span>
+          <span>Similar Tracks</span>
+          <span class="text-[10px] text-zinc-500 font-mono-time font-normal">Autoplay</span>
         `;
         fragment.appendChild(radioHeader);
 
@@ -4392,8 +4383,8 @@ import { SpotiDB } from './db.js';
         });
       } else if (!navigator.onLine) {
         const offNote = document.createElement('div');
-        offNote.className = "py-4 text-center text-gray-500 text-[11px] flex items-center justify-center gap-1.5";
-        offNote.innerHTML = `<svg class="w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg><span>Offline: Radio recommendations unavailable. Playing songs saved on this device.</span>`;
+        offNote.className = "py-4 text-center text-zinc-500 text-[11px]";
+        offNote.innerHTML = `<span>Offline: playing tracks saved on this device.</span>`;
         fragment.appendChild(offNote);
       }
 
@@ -4401,33 +4392,65 @@ import { SpotiDB } from './db.js';
     }
 
     function setupMediaSession() {
-      if ('mediaSession' in navigator) {
-        navigator.mediaSession.setActionHandler('play', () => { audio.play(); });
-        navigator.mediaSession.setActionHandler('pause', () => { audio.pause(); });
-        navigator.mediaSession.setActionHandler('previoustrack', () => { playPrev(); });
-        navigator.mediaSession.setActionHandler('nexttrack', () => { playNext(); });
-        navigator.mediaSession.setActionHandler('seekto', (details) => {
-          if (details.seekTime && audio.duration) {
-            audio.currentTime = details.seekTime;
-          }
+      if (!('mediaSession' in navigator)) return;
+      const safeSetHandler = (action, handler) => {
+        try {
+          navigator.mediaSession.setActionHandler(action, handler);
+        } catch (e) {}
+      };
+
+      // Explicitly clear 10s seek handlers so iOS Lock Screen shows Previous/Next track buttons
+      safeSetHandler('seekbackward', null);
+      safeSetHandler('seekforward', null);
+
+      safeSetHandler('play', () => {
+        if (audio && audio.src) audio.play().catch(() => {});
+      });
+      safeSetHandler('pause', () => {
+        if (audio) audio.pause();
+      });
+      safeSetHandler('previoustrack', () => { playPrev(); });
+      safeSetHandler('nexttrack', () => { playNext(); });
+      safeSetHandler('seekto', (details) => {
+        if (details && typeof details.seekTime === 'number' && Number.isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = Math.max(0, Math.min(details.seekTime, audio.duration));
+          updateMediaSessionPositionState();
+        }
+      });
+    }
+
+    function updateMediaSessionPositionState() {
+      if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+      if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: audio.duration,
+          playbackRate: audio.playbackRate || 1.0,
+          position: Math.max(0, Math.min(audio.currentTime || 0, audio.duration))
         });
-      }
+      } catch (e) {}
     }
 
     function updateMediaSession(track) {
-      if ('mediaSession' in navigator) {
+      if (!track || !('mediaSession' in navigator)) return;
+      let artSrc = track.thumbnail || '/static/icon.png';
+      if (artSrc.startsWith('/')) {
+        artSrc = `${window.location.origin}${artSrc}`;
+      }
+      const artType = (artSrc.includes('image/png') || artSrc.endsWith('.png')) ? 'image/png' : 'image/jpeg';
+      try {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: track.title,
-          artist: track.artist,
-          album: track.album || "Private Music",
+          title: track.title || 'Unknown Title',
+          artist: track.artist || 'Spoti',
+          album: track.album || 'Private Music',
           artwork: [
-            { src: track.thumbnail, sizes: '96x96', type: 'image/jpeg' },
-            { src: track.thumbnail, sizes: '128x128', type: 'image/jpeg' },
-            { src: track.thumbnail, sizes: '256x256', type: 'image/jpeg' },
-            { src: track.thumbnail, sizes: '512x512', type: 'image/jpeg' }
+            { src: artSrc, sizes: '96x96', type: artType },
+            { src: artSrc, sizes: '128x128', type: artType },
+            { src: artSrc, sizes: '256x256', type: artType },
+            { src: artSrc, sizes: '512x512', type: artType }
           ]
         });
-      }
+      } catch (e) {}
     }
 
     function downloadCurrentTrack() {
@@ -4557,10 +4580,9 @@ import { SpotiDB } from './db.js';
         // Morph ring into completed green checkmark
         updateDownloadProgressUI(id, 100, 'completed', originalId);
 
-        // If currently playing in drawer, hide the download button immediately
-        const drawerDlBtn = document.getElementById('drawer-download-btn');
-        if (drawerDlBtn && currentTrack && (currentTrack.id === id || currentTrack.id === originalId)) {
-          drawerDlBtn.classList.add('hidden');
+        // If currently playing in drawer, swap download button to downloaded checkmark immediately
+        if (currentTrack && (currentTrack.id === id || currentTrack.id === originalId || currentTrack.original_id === originalId)) {
+          syncDrawerDownloadState(currentTrack);
         }
 
         // Refresh libraries and playlists in background
@@ -4592,9 +4614,8 @@ import { SpotiDB } from './db.js';
         }
         await refreshOfflineTrackIds();
         showToast(`Removed "${title}" from library`);
-        const drawerDlBtn = document.getElementById('drawer-download-btn');
-        if (drawerDlBtn && currentTrack && currentTrack.id === id) {
-          drawerDlBtn.classList.remove('hidden');
+        if (currentTrack && (currentTrack.id === id || currentTrack.original_id === id)) {
+          syncDrawerDownloadState(currentTrack);
         }
         if (activeTab === 'playlist' && activePlaylistId === 'user_pl_offline_downloads') {
           openPlaylist('user_pl_offline_downloads', true);
@@ -4611,9 +4632,9 @@ import { SpotiDB } from './db.js';
 
       const toast = document.createElement('div');
       toast.id = 'spoti-global-toast';
-      toast.className = "fixed top-5 left-1/2 -translate-x-1/2 bg-[#141622]/95 backdrop-blur-xl text-white px-4 py-2.5 rounded-full text-xs font-medium shadow-2xl z-50 border border-white/15 flex items-center gap-2.5 transition-all duration-300 transform -translate-y-3 opacity-0 pointer-events-none";
+      toast.className = "fixed top-5 left-1/2 -translate-x-1/2 spoti-sheet text-white px-4 py-2.5 rounded-full text-xs font-medium z-50 flex items-center gap-2 transition-all duration-300 transform -translate-y-3 opacity-0 pointer-events-none";
       toast.innerHTML = `
-        <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#22c55e] shrink-0"></span>
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
         <span class="truncate max-w-[280px] sm:max-w-md">${msg}</span>
       `;
       document.body.appendChild(toast);
@@ -4692,12 +4713,14 @@ if (typeof window !== 'undefined') {
     playNext,
     playPrev,
     promptDownloadTrack,
+    promptDownloadCurrentTrack,
+    openCurrentTrackContextMenu,
+    goBackFromPlaylist,
     resetViewportScroll,
     setSearchFilter,
     setSleepTimer,
     submitAuth,
     submitCreatePlaylist,
-    switchAuthTab,
     switchLibrarySubtab,
     switchTab,
     toggleLikeCurrentTrack,
