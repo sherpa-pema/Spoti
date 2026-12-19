@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spoti-offline-v41';
+const CACHE_NAME = 'spoti-offline-v42';
 const SHELL_ASSETS = [
   '/',
   '/static/manifest.json',

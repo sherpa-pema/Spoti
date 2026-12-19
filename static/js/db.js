@@ -43,7 +43,7 @@ export const SpotiDB = {
             blob: track.blob,
             sizeBytes: track.blob ? track.blob.size : 0,
             sizeFormatted: track.sizeFormatted || (track.blob ? (track.blob.size / (1024 * 1024)).toFixed(1) + ' MB' : ''),
-            savedAt: Date.now()
+            savedAt: (typeof track.savedAt === 'number' && Number.isFinite(track.savedAt)) ? track.savedAt : Date.now()
           };
           const req = store.put(record);
           req.onsuccess = () => resolve(record);
@@ -91,7 +91,11 @@ export const SpotiDB = {
             const req = store.getAll();
             req.onsuccess = () => {
               const tracks = req.result || [];
-              tracks.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+              tracks.sort((a, b) => {
+                const diff = (b.savedAt || 0) - (a.savedAt || 0);
+                if (diff !== 0) return diff;
+                return String(b.id || '').localeCompare(String(a.id || ''));
+              });
               resolve(tracks);
             };
             req.onerror = () => resolve([]);
@@ -171,7 +175,11 @@ export const SpotiDB = {
                 });
                 cursor.continue();
               } else {
-                results.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+                results.sort((a, b) => {
+                  const diff = (b.savedAt || 0) - (a.savedAt || 0);
+                  if (diff !== 0) return diff;
+                  return String(b.id || '').localeCompare(String(a.id || ''));
+                });
                 resolve(results);
               }
             };

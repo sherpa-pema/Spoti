@@ -1614,13 +1614,10 @@ import { SpotiDB } from './db.js';
           console.warn("Guest playlist migration error:", mErr);
         }
 
-        // Migrate any local offline tracks in SpotiDB to user's central PocketBase library
+        // Migrate any local offline tracks in SpotiDB to user's central PocketBase library (chronological order)
         try {
           const localTracks = await SpotiDB.getTracksMetadata();
-          for (const lt of localTracks) {
-            syncSingleTrackToLibrary(lt);
-          }
-          await syncPendingLibraryOps();
+          await syncLibraryTracksChronologically(localTracks);
         } catch (libErr) {
           console.warn("Library migration on login error:", libErr);
         }
@@ -3157,7 +3154,114 @@ import { SpotiDB } from './db.js';
     // -------------------------------------------------------------
     // Playlist View (Both YouTube, User Custom & Device Offline Playlists)
     // -------------------------------------------------------------
+    function getTrackSavedTimestampMs(track) {
+      if (!track) return 0;
+      if (typeof track.saved_at_ms === 'number' && Number.isFinite(track.saved_at_ms) && track.saved_at_ms > 0) {
+        return track.saved_at_ms;
+      }
+      if (typeof track.savedAt === 'number' && Number.isFinite(track.savedAt) && track.savedAt > 0) {
+        return track.savedAt;
+      }
+      if (typeof track.saved_at === 'string' && track.saved_at.trim()) {
+        let iso = track.saved_at.trim().replace(' ', 'T');
+        if (!iso.endsWith('Z') && !/[+-]\d{2}:\d{2}$/.test(iso.slice(10))) {
+          iso += 'Z';
+        }
+        const parsed = Date.parse(iso);
+        if (Number.isFinite(parsed) && parsed > 0) return parsed;
+      }
+      return 0;
+    }
+
+    let isBatchLibrarySyncing = false;
+    async function syncLibraryTracksChronologically(tracks) {
+      if (isBatchLibrarySyncing || !tracks || tracks.length === 0) return;
+      if (!navigator.onLine || !localStorage.getItem('spoti_token')) return;
+      isBatchLibrarySyncing = true;
+      try {
+        // Sync oldest-first so PocketBase `created` timestamps match chronological download order
+        const ordered = [...tracks].sort((a, b) => getTrackSavedTimestampMs(a) - getTrackSavedTimestampMs(b));
+        for (const t of ordered) {
+          await syncSingleTrackToLibrary(t);
+        }
+        await syncPendingLibraryOps();
+      } catch (e) {
+        console.warn("Sequential library sync error:", e);
+      } finally {
+        isBatchLibrarySyncing = false;
+      }
+    }
+
+    async function getMergedDownloadedTracks(syncMissing = false) {
+      const offlineTracks = await SpotiDB.getTracksMetadata();
+      const offlineMap = new Map();
+      offlineTracks.forEach(t => {
+        if (t && t.id) offlineMap.set(t.id, t);
+      });
+
+      let serverTracks = [];
+      if (navigator.onLine && localStorage.getItem('spoti_token')) {
+        try {
+          const res = await authFetch('/api/library/tracks');
+          if (res.ok) {
+            const data = await res.json();
+            serverTracks = data.tracks || [];
+          }
+        } catch (e) {
+          console.warn("Could not fetch server library tracks:", e);
+        }
+      }
+
+      const mergedTracks = [];
+      const seenIds = new Set();
+      const unsyncedOffline = [];
+
+      for (const st of serverTracks) {
+        if (!st || !st.id || seenIds.has(st.id)) continue;
+        seenIds.add(st.id);
+        const local = offlineMap.get(st.id);
+        const serverTs = getTrackSavedTimestampMs(st);
+        const localTs = local ? getTrackSavedTimestampMs(local) : 0;
+        const canonicalTs = Math.max(localTs, serverTs);
+        mergedTracks.push({
+          ...st,
+          isOnDevice: !!local,
+          sizeFormatted: local ? local.sizeFormatted : null,
+          savedAt: canonicalTs,
+          saved_at_ms: canonicalTs
+        });
+      }
+
+      for (const ot of offlineTracks) {
+        if (!ot || !ot.id || seenIds.has(ot.id)) continue;
+        seenIds.add(ot.id);
+        const localTs = getTrackSavedTimestampMs(ot);
+        mergedTracks.push({
+          ...ot,
+          isOnDevice: true,
+          sizeFormatted: ot.sizeFormatted,
+          savedAt: localTs,
+          saved_at_ms: localTs
+        });
+        unsyncedOffline.push(ot);
+      }
+
+      mergedTracks.sort((a, b) => {
+        const diff = (b.savedAt || 0) - (a.savedAt || 0);
+        if (diff !== 0) return diff;
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
+
+      if (syncMissing && unsyncedOffline.length > 0 && navigator.onLine && localStorage.getItem('spoti_token')) {
+        syncLibraryTracksChronologically(unsyncedOffline);
+      }
+
+      return mergedTracks;
+    }
+
+    let playlistDetailSeq = 0;
     async function openPlaylist(playlistId, isUserPlaylist = false) {
+      const currentDetailSeq = ++playlistDetailSeq;
       activePlaylistId = playlistId;
       activePlaylistIsUser = isUserPlaylist;
       switchTab('playlist');
@@ -3177,51 +3281,8 @@ import { SpotiDB } from './db.js';
 
       // Handle Synced Library & Device-Stored Offline Songs Playlist
       if (playlistId === 'user_pl_offline_downloads') {
-        const offlineTracks = await SpotiDB.getTracksMetadata();
-        const offlineMap = new Map();
-        offlineTracks.forEach(t => offlineMap.set(t.id, t));
-
-        let serverTracks = [];
-        if (navigator.onLine && localStorage.getItem('spoti_token')) {
-          try {
-            const res = await authFetch('/api/library/tracks');
-            if (res.ok) {
-              const data = await res.json();
-              serverTracks = data.tracks || [];
-            }
-          } catch (e) {
-            console.warn("Could not fetch server library tracks:", e);
-          }
-        }
-
-        const mergedTracks = [];
-        const seenIds = new Set();
-
-        for (const st of serverTracks) {
-          seenIds.add(st.id);
-          const local = offlineMap.get(st.id);
-          mergedTracks.push({
-            ...st,
-            isOnDevice: !!local,
-            blob: local ? local.blob : null,
-            sizeFormatted: local ? local.sizeFormatted : null
-          });
-        }
-
-        for (const ot of offlineTracks) {
-          if (!seenIds.has(ot.id)) {
-            seenIds.add(ot.id);
-            mergedTracks.push({
-              ...ot,
-              isOnDevice: true,
-              blob: ot.blob,
-              sizeFormatted: ot.sizeFormatted
-            });
-            if (navigator.onLine && localStorage.getItem('spoti_token')) {
-              syncSingleTrackToLibrary(ot);
-            }
-          }
-        }
+        const mergedTracks = await getMergedDownloadedTracks(true);
+        if (currentDetailSeq !== playlistDetailSeq) return;
 
         const onDeviceCount = mergedTracks.filter(t => t.isOnDevice).length;
         document.getElementById('pl-title').innerText = "Downloaded Songs";
@@ -3242,12 +3303,12 @@ import { SpotiDB } from './db.js';
           if (coverEl.nextElementSibling) coverEl.nextElementSibling.style.display = 'flex';
         }
 
-        trackList.innerHTML = '';
         if (mergedTracks.length === 0) {
           trackList.innerHTML = '<div class="text-center py-12 text-gray-500 text-xs">No songs in your library yet.<br><span class="text-gray-600 block mt-1">Tap the download button on any song to save it across all your devices.</span></div>';
           return;
         }
 
+        const fragment = document.createDocumentFragment();
         mergedTracks.forEach((t, i) => {
           registerTrack(t);
           const tid = escapeHtml(t.id);
@@ -3294,8 +3355,14 @@ import { SpotiDB } from './db.js';
               </button>
             </div>
           `;
-          trackList.appendChild(row);
+          fragment.appendChild(row);
         });
+        if (typeof trackList.replaceChildren === 'function') {
+          trackList.replaceChildren(fragment);
+        } else {
+          trackList.innerHTML = '';
+          trackList.appendChild(fragment);
+        }
         return;
       }
 
@@ -3421,7 +3488,7 @@ import { SpotiDB } from './db.js';
     async function playEntirePlaylist() {
       try {
         if (activePlaylistId === 'user_pl_offline_downloads') {
-          const offlineTracks = await SpotiDB.getTracksMetadata();
+          const offlineTracks = await getMergedDownloadedTracks(false);
           if (offlineTracks.length > 0) {
             playTrackFromList(offlineTracks[0], offlineTracks, 'playlist', 'Downloaded Songs');
           }

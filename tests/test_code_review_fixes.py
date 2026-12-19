@@ -1272,6 +1272,54 @@ def test_mediasession_lockscreen_prev_next_controls():
     assert "updateMediaSessionPositionState" in js
 
 
+def test_user_library_tracks_utc_and_deterministic_sort():
+    """Validates get_user_library_tracks returns UTC 'Z' saved_at + saved_at_ms and sorts empty/older records last."""
+    import playlist_manager
+    from datetime import datetime, timezone
+
+    def make_rec(tid, title, created):
+        return unittest.mock.MagicMock(
+            track_id=tid,
+            title=title,
+            artist="Artist",
+            duration="3:00",
+            thumbnail="",
+            album="",
+            source="download",
+            created=created,
+        )
+
+    mock_records = [
+        make_rec("old_empty", "Empty Created", ""),
+        make_rec("older", "Older Song", "2026-10-22 04:00:06.000Z"),
+        make_rec("newest", "Newest Song", datetime(2026, 12, 6, 2, 43, 27, tzinfo=timezone.utc)),
+    ]
+
+    with unittest.mock.patch("database.get_admin_pb") as mock_get_admin:
+        mock_admin = unittest.mock.MagicMock()
+        mock_admin.collection.return_value.get_full_list.return_value = mock_records
+        mock_get_admin.return_value = mock_admin
+
+        tracks = playlist_manager.get_user_library_tracks("u123")
+        assert [t["id"] for t in tracks] == ["newest", "older", "old_empty"]
+        assert tracks[0]["saved_at"].endswith("Z")
+        assert tracks[0]["saved_at_ms"] > tracks[1]["saved_at_ms"] > 0
+        assert tracks[2]["saved_at_ms"] == 0
+
+
+def test_downloaded_songs_merge_and_chronological_sync():
+    """Validates app.js sorts merged Downloaded Songs by download timestamp and syncs chronologically."""
+    app_js_path = os.path.join(PROJECT_DIR, "static", "js", "app.js")
+    with open(app_js_path, "r", encoding="utf-8") as f:
+        js = f.read()
+
+    assert "function getTrackSavedTimestampMs(track)" in js
+    assert "async function getMergedDownloadedTracks(" in js
+    assert "async function syncLibraryTracksChronologically(tracks)" in js
+    assert "mergedTracks.sort(" in js
+    assert "playlistDetailSeq" in js
+
+
 
 
 

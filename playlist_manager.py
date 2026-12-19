@@ -1,7 +1,8 @@
 import os
 import sys
 import time
-from typing import List, Dict, Any, Optional
+from datetime import datetime, timezone
+from typing import List, Dict, Any, Optional, Tuple
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 if PROJECT_DIR not in sys.path:
@@ -30,6 +31,30 @@ def _format_created(val: Any) -> str:
     if hasattr(val, "isoformat"):
         return val.isoformat()
     return str(val)
+
+
+def _format_utc_and_ms(val: Any) -> Tuple[str, int]:
+    """Converts PocketBase datetime/string into a UTC ISO-8601 'Z' string and epoch ms."""
+    if not val:
+        return "", 0
+    try:
+        if hasattr(val, "isoformat"):
+            dt = val if val.tzinfo is not None else val.replace(tzinfo=timezone.utc)
+            dt_utc = dt.astimezone(timezone.utc)
+            return dt_utc.isoformat().replace("+00:00", "Z"), int(dt_utc.timestamp() * 1000)
+        s = str(val).strip()
+        if not s:
+            return "", 0
+        iso = s.replace(" ", "T")
+        if iso.endswith("Z"):
+            dt = datetime.fromisoformat(iso[:-1]).replace(tzinfo=timezone.utc)
+        elif "+" in iso[10:] or "-" in iso[10:]:
+            dt = datetime.fromisoformat(iso).astimezone(timezone.utc)
+        else:
+            dt = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)
+        return dt.isoformat().replace("+00:00", "Z"), int(dt.timestamp() * 1000)
+    except Exception:
+        return str(val), 0
 
 
 def _migrate_legacy_json(user_id: str):
@@ -454,17 +479,23 @@ def get_user_library_tracks(user_id: str) -> List[Dict[str, Any]]:
         records = admin_pb.collection("user_library").get_full_list(
             query_params={"filter": f'user = "{esc_uid}"', "sort": "-created"}
         )
-        return [{
-            "id": r.track_id,
-            "track_id": r.track_id,
-            "title": r.title,
-            "artist": getattr(r, "artist", "") or "Unknown Artist",
-            "duration": getattr(r, "duration", "--:--") or "--:--",
-            "thumbnail": getattr(r, "thumbnail", "") or "",
-            "album": getattr(r, "album", "") or "",
-            "source": getattr(r, "source", "download") or "download",
-            "saved_at": _format_created(getattr(r, "created", ""))
-        } for r in records]
+        tracks: List[Dict[str, Any]] = []
+        for r in records:
+            saved_at_utc, saved_at_ms = _format_utc_and_ms(getattr(r, "created", ""))
+            tracks.append({
+                "id": r.track_id,
+                "track_id": r.track_id,
+                "title": r.title,
+                "artist": getattr(r, "artist", "") or "Unknown Artist",
+                "duration": getattr(r, "duration", "--:--") or "--:--",
+                "thumbnail": getattr(r, "thumbnail", "") or "",
+                "album": getattr(r, "album", "") or "",
+                "source": getattr(r, "source", "download") or "download",
+                "saved_at": saved_at_utc,
+                "saved_at_ms": saved_at_ms
+            })
+        tracks.sort(key=lambda t: (t.get("saved_at_ms") or 0, t.get("id") or ""), reverse=True)
+        return tracks
     except Exception as e:
         print(f"Error fetching user library from PocketBase: {e}", file=sys.stderr)
         return []
