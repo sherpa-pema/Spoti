@@ -4,10 +4,17 @@ import re
 import io
 import time
 import socket
+import logging
 import threading
 import subprocess
 import asyncio
 from typing import Optional, Dict, Any, List
+
+logging.basicConfig(
+    level=os.environ.get("SPOTI_LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s"
+)
+logger = logging.getLogger("spoti.server")
 import requests
 import httpx
 from fastapi import FastAPI, Query, Path, HTTPException, Header, Request, Depends
@@ -49,6 +56,11 @@ def to_dict(model: BaseModel) -> Dict[str, Any]:
 class AuthRequest(BaseModel):
     username: str
     password: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
 
 
 class CreatePlaylistRequest(BaseModel):
@@ -118,6 +130,8 @@ app.add_middleware(
 async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     # Allow embedding inside Avocado OS desktop environment while protecting against unauthorized clickjacking
     response.headers["Content-Security-Policy"] = (
         "frame-ancestors 'self' http://localhost:8888 http://127.0.0.1:8888 "
@@ -240,6 +254,22 @@ def get_me(authorization: Optional[str] = Header(None)):
             "username": user["usr"]
         }
     }
+
+
+@app.post("/api/auth/change-password")
+@limiter.limit("10/minute")
+def change_password_endpoint(
+    request: Request,
+    req: ChangePasswordRequest,
+    authorization: Optional[str] = Header(None)
+):
+    user = get_current_user(authorization)
+    try:
+        return auth.change_password(user["uid"], req.current_password, req.new_password)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except auth.AuthServiceUnavailableError:
+        raise HTTPException(status_code=503, detail="Authentication service is temporarily unavailable.")
 
 
 import json
@@ -507,9 +537,11 @@ def get_genre_tracks(genre_id: int):
 def resolve_track(
     request: Request,
     title: str = Query(..., min_length=1, max_length=200),
-    artist: str = Query("", max_length=200)
+    artist: str = Query("", max_length=200),
+    authorization: Optional[str] = Header(None)
 ):
-    """Resolves an external song title + artist to a playable YouTube track ID with in-memory caching."""
+    """Resolves an external song title + artist to a playable YouTube track ID with in-memory caching (requires auth)."""
+    get_current_user(authorization)
     clean_title = title.strip()
     clean_artist = artist.strip()
     cache_key = f"{clean_title.lower()}::{clean_artist.lower()}"
@@ -574,23 +606,37 @@ def resolve_track(
 def search(
     request: Request,
     q: str = Query(..., min_length=1, max_length=150),
-    filter_type: str = Query("songs", max_length=30)
+    filter_type: str = Query("songs", max_length=30),
+    authorization: Optional[str] = Header(None)
 ):
-    """Searches YouTube Music for tracks or playlists."""
+    """Searches YouTube Music for tracks or playlists (requires auth)."""
+    get_current_user(authorization)
     results = music_api.search_music(q, filter_type=filter_type, limit=25)
     return {"query": q, "results": results}
 
 
 @app.get("/api/search/suggestions")
-def get_search_suggestions(q: str = Query(..., min_length=1)):
-    """Returns autocomplete suggestions as user types in search bar."""
+@limiter.limit("60/minute")
+def get_search_suggestions(
+    request: Request,
+    q: str = Query(..., min_length=1, max_length=150),
+    authorization: Optional[str] = Header(None)
+):
+    """Returns autocomplete suggestions as user types in search bar (requires auth)."""
+    get_current_user(authorization)
     suggestions = music_api.get_search_suggestions(q)
     return {"query": q, "suggestions": suggestions}
 
 
 @app.get("/api/mood-playlists")
-def get_mood_playlists(params: str = Query(...)):
-    """Fetches playlists for a given mood/genre."""
+@limiter.limit("30/minute")
+def get_mood_playlists(
+    request: Request,
+    params: str = Query(..., max_length=200),
+    authorization: Optional[str] = Header(None)
+):
+    """Fetches playlists for a given mood/genre (requires auth)."""
+    get_current_user(authorization)
     playlists = music_api.get_category_playlists(params, limit=16)
     return {"playlists": playlists}
 
@@ -777,9 +823,11 @@ def check_user_library_track(
 @limiter.limit("30/minute")
 def get_radio(
     request: Request,
-    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$")
+    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$"),
+    authorization: Optional[str] = Header(None)
 ):
-    """Generates continuous radio recommendations based on a track."""
+    """Generates continuous radio recommendations based on a track (requires auth)."""
+    get_current_user(authorization)
     tracks = music_api.get_radio_tracks(video_id, limit=35)
     return {"tracks": tracks}
 
@@ -788,14 +836,16 @@ def get_radio(
 @limiter.limit("60/minute")
 def get_stream(
     request: Request,
-    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$")
+    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$"),
+    authorization: Optional[str] = Header(None)
 ):
-    """Resolves audio stream URL or local downloaded file path."""
+    """Resolves audio stream URL or local downloaded file path (requires auth)."""
+    get_current_user(authorization)
     try:
         data = stream_downloader.get_cached_or_local_stream(video_id)
         return data
     except Exception as e:
-        print(f"Stream resolution error for {video_id}: {e}", file=sys.stderr)
+        logger.warning("Stream resolution error for %s: %s", video_id, e)
         raise HTTPException(status_code=500, detail="Could not resolve audio stream")
 
 
@@ -803,15 +853,19 @@ def get_stream(
 @limiter.limit("60/minute")
 async def stream_download_proxy(
     request: Request,
-    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$")
+    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$"),
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None)
 ):
     """
-    High-performance async audio streaming endpoint.
+    High-performance async audio streaming endpoint (requires auth via header or ?token=).
     1. Serves directly from server SSD cache (/var/mobile/server/data/music_cache) if present (<10ms).
     2. Streams from upstream Google CDN forwarding HTTP Range headers for smooth Safari seeking.
     3. Asynchronous non-blocking chunk streaming via httpx.AsyncClient + client.stream to eliminate threadpool pinning.
     4. Caches full streams to disk with worker-isolated temporary files to prevent race conditions.
     """
+    auth_header = authorization or (f"Bearer {token}" if token else None)
+    get_current_user(auth_header)
     try:
         # Check if local cached audio exists first
         local_path = stream_downloader.get_cached_audio_path(video_id)
@@ -999,118 +1053,8 @@ async def stream_download_proxy(
     except HTTPException:
         raise
     except Exception as e:
-        print(f"stream_download_proxy error: {e}", file=sys.stderr)
+        logger.warning("stream_download_proxy error: %s", e)
         raise HTTPException(status_code=500, detail="Audio streaming error")
-
-
-@app.post("/api/download/{video_id}")
-@limiter.limit("20/minute")
-def trigger_download(
-    request: Request,
-    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$"),
-    title: str = Query("", max_length=200),
-    artist: str = Query("", max_length=200),
-    authorization: Optional[str] = Header(None)
-):
-    """Queues a track for MP3 download with ID3 tags and cover art (requires auth)."""
-    user = get_current_user(authorization)
-    stream_downloader.download_track(video_id, title=title, artist=artist, user_id=user["uid"])
-    return {"message": "Download initiated", "videoId": video_id}
-
-
-@app.get("/api/downloads/status")
-def get_downloads_status(authorization: Optional[str] = Header(None)):
-    """Returns status of ongoing and completed downloads scoped strictly to caller."""
-    user = get_current_user(authorization)
-    uid = user["uid"]
-    with stream_downloader._DOWNLOAD_LOCK:
-        return {
-            vid: {
-                "status": s.get("status"),
-                "percent": s.get("percent", 0.0),
-                "title": s.get("title", ""),
-                "artist": s.get("artist", ""),
-                "error": s.get("error")
-            }
-            for vid, s in stream_downloader.DOWNLOAD_STATUS.items()
-            if s.get("user_id") == uid
-        }
-
-
-@app.get("/api/download/file/{video_id}")
-def serve_transient_download_file(
-    video_id: str = Path(..., pattern=r"^[A-Za-z0-9_-]{11}$"),
-    authorization: Optional[str] = Header(None)
-):
-    """
-    Streams the transient MP3 file to the client phone and immediately deletes
-    it from the iPhone 7 disk once the stream is fully delivered to the client.
-    Requires authentication and verifies caller ownership of the download.
-    """
-    user = get_current_user(authorization)
-    uid = user["uid"]
-
-    with stream_downloader._DOWNLOAD_LOCK:
-        s = stream_downloader.DOWNLOAD_STATUS.get(video_id)
-        if not s or s.get("user_id") != uid:
-            raise HTTPException(status_code=404, detail="File expired or not found")
-
-    file_path = stream_downloader.get_transient_track_path(video_id)
-    if not file_path or not os.path.isfile(file_path):
-        raise HTTPException(status_code=404, detail="File expired or not found")
-
-    filename = os.path.basename(file_path)
-
-    def cleanup():
-        try:
-            stream_downloader.cleanup_transient_file(video_id)
-            print(f"[Spoti Cleanup] Auto-deleted transient file {filename} after delivery.", flush=True)
-        except Exception as e:
-            print(f"[Spoti Cleanup Error] Failed to delete {filename}: {e}", flush=True)
-
-    return FileResponse(
-        file_path,
-        media_type="audio/mpeg",
-        filename=filename,
-        background=BackgroundTask(cleanup)
-    )
-
-
-@app.get("/api/library")
-@limiter.limit("30/minute")
-def get_library(request: Request, authorization: Optional[str] = Header(None)):
-    """Returns all offline downloaded songs (requires auth)."""
-    user = get_current_user(authorization)
-    tracks = library_manager.get_library_tracks()
-    return {"tracks": tracks}
-
-
-@app.get("/api/library/file/{filename}")
-@limiter.limit("60/minute")
-def serve_library_file(
-    request: Request,
-    filename: str,
-    authorization: Optional[str] = Header(None),
-    token: Optional[str] = Query(None)
-):
-    """Streams a downloaded audio file from the local music library securely (requires auth)."""
-    auth_header = authorization or (f"Bearer {token}" if token else None)
-    user = get_current_user(auth_header)
-    safe_name = os.path.basename(filename)
-    base_dir = os.path.realpath(stream_downloader.MUSIC_DIR)
-    file_path = os.path.realpath(os.path.join(base_dir, safe_name))
-
-    # Path traversal guard: must reside strictly inside base_dir
-    try:
-        is_inside = os.path.commonpath([base_dir, file_path]) == base_dir
-    except ValueError:
-        is_inside = False
-
-    if not is_inside or not os.path.isfile(file_path):
-        raise HTTPException(status_code=404, detail="File not found")
-
-    media_type = "audio/mpeg" if safe_name.lower().endswith(".mp3") else "audio/mp4"
-    return FileResponse(file_path, media_type=media_type, filename=safe_name)
 
 
 # Mount static folder
@@ -1132,6 +1076,11 @@ def serve_service_worker():
             },
         )
     raise HTTPException(status_code=404, detail="sw.js not found")
+
+
+@app.get("/robots.txt")
+def serve_robots():
+    return Response(content="User-agent: *\nDisallow: /\n", media_type="text/plain")
 
 
 @app.get("/manifest.json")

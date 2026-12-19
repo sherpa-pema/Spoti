@@ -1,4 +1,5 @@
 import { SpotiDB } from './db.js';
+import { escapeHtml, sanitizeImageUrl, safeUrl, withAuthTokenForProxyUrl, showToast } from './modules/utils.js';
 
     function resetViewportScroll() {
       try {
@@ -26,25 +27,6 @@ import { SpotiDB } from './db.js';
     }
 
     const FALLBACK_THUMB_SVG = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" fill="#141417"/><path d="M26 42V22l18-4v20" stroke="#71717A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22" cy="42" r="4" stroke="#71717A" stroke-width="2.5"/><circle cx="40" cy="38" r="4" stroke="#71717A" stroke-width="2.5"/></svg>');
-
-    function escapeHtml(str) {
-      if (str === null || str === undefined) return '';
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-    }
-
-    function sanitizeImageUrl(url) {
-      if (!url || typeof url !== 'string') return '';
-      const trimmed = url.trim();
-      if (trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('data:image/')) {
-        return escapeHtml(trimmed);
-      }
-      return '';
-    }
 
     // Bounded in-memory track registry preventing inline HTML injection and memory leaks in long sessions
     const MAX_TRACK_REGISTRY_SIZE = 800;
@@ -402,13 +384,22 @@ import { SpotiDB } from './db.js';
         `;
       }
 
-      // Check localStorage cache
+      // Check IndexedDB lyrics cache first (lazy-migrating legacy localStorage entries)
       try {
-        const cached = localStorage.getItem('spoti_lyrics_' + track.id);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          currentLyricsData = parsed;
-          renderLyricsDOM(parsed);
+        let cachedLyrics = (typeof SpotiDB.getLyrics === 'function') ? await SpotiDB.getLyrics(track.id) : null;
+        if (!cachedLyrics) {
+          const rawLegacy = localStorage.getItem('spoti_lyrics_' + track.id);
+          if (rawLegacy) {
+            cachedLyrics = JSON.parse(rawLegacy);
+            if (typeof SpotiDB.saveLyrics === 'function') {
+              SpotiDB.saveLyrics(track.id, cachedLyrics);
+            }
+            localStorage.removeItem('spoti_lyrics_' + track.id);
+          }
+        }
+        if (cachedLyrics) {
+          currentLyricsData = cachedLyrics;
+          renderLyricsDOM(cachedLyrics);
           return;
         }
       } catch (e) {}
@@ -478,13 +469,9 @@ import { SpotiDB } from './db.js';
 
       currentLyricsData = result;
       try {
-        const lyricKeys = Object.keys(localStorage).filter(k => k.startsWith('spoti_lyrics_'));
-        if (lyricKeys.length > 30) {
-          for (let i = 0; i < lyricKeys.length - 25; i++) {
-            localStorage.removeItem(lyricKeys[i]);
-          }
+        if (typeof SpotiDB.saveLyrics === 'function') {
+          await SpotiDB.saveLyrics(track.id, result);
         }
-        localStorage.setItem('spoti_lyrics_' + track.id, JSON.stringify(result));
       } catch (e) {}
 
       if (activeLyricsTrackId === track.id) {
@@ -1048,12 +1035,12 @@ import { SpotiDB } from './db.js';
       navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then(reg => {
           console.log('[Spoti SW] Active with scope:', reg.scope);
-          reg.update().catch(() => {});
         })
         .catch(err => console.warn('[Spoti SW] Registration failed:', err));
     }
 
     let lastServerReachableStatus = false;
+    let cachedServerInfo = null;
     async function isServerReachable(timeoutMs = 1500) {
       if (!navigator.onLine) {
         lastServerReachableStatus = false;
@@ -1065,6 +1052,9 @@ import { SpotiDB } from './db.js';
         const res = await fetch('/api/info', { signal: controller.signal, cache: 'no-store' });
         clearTimeout(tid);
         lastServerReachableStatus = res.ok;
+        if (res.ok) {
+          try { cachedServerInfo = await res.json(); } catch (e) {}
+        }
         return res.ok;
       } catch (e) {
         lastServerReachableStatus = false;
@@ -1531,6 +1521,151 @@ import { SpotiDB } from './db.js';
       }
     }
 
+    function openChangePasswordModal() {
+      const menu = document.getElementById('user-dropdown-menu');
+      if (menu) menu.classList.add('hidden');
+      const cur = document.getElementById('cp-current-password');
+      const nxt = document.getElementById('cp-new-password');
+      const err = document.getElementById('cp-error-msg');
+      if (cur) cur.value = '';
+      if (nxt) nxt.value = '';
+      if (err) { err.classList.add('hidden'); err.innerText = ''; }
+      const modal = document.getElementById('change-password-modal');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeChangePasswordModal() {
+      const modal = document.getElementById('change-password-modal');
+      if (modal) modal.classList.add('hidden');
+      resetViewportScroll();
+    }
+
+    async function submitChangePassword() {
+      const cur = document.getElementById('cp-current-password')?.value || '';
+      const nxt = document.getElementById('cp-new-password')?.value || '';
+      const err = document.getElementById('cp-error-msg');
+      const btn = document.getElementById('cp-submit-btn');
+      if (!cur || !nxt) {
+        if (err) { err.innerText = 'Please fill in both password fields.'; err.classList.remove('hidden'); }
+        return;
+      }
+      if (nxt.length < 8) {
+        if (err) { err.innerText = 'New password must be at least 8 characters.'; err.classList.remove('hidden'); }
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.innerText = 'Updating...'; }
+      try {
+        const res = await authFetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_password: cur, new_password: nxt })
+        }, 10000);
+        const data = await res.json();
+        if (!res.ok) {
+          if (err) { err.innerText = data.detail || 'Could not update password.'; err.classList.remove('hidden'); }
+          return;
+        }
+        if (data.token) localStorage.setItem('spoti_token', data.token);
+        closeChangePasswordModal();
+        showToast('Password updated successfully');
+      } catch (e) {
+        if (err) { err.innerText = 'Connection error while updating password.'; err.classList.remove('hidden'); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerText = 'Update Password'; }
+      }
+    }
+
+    async function openStorageModal() {
+      const menu = document.getElementById('user-dropdown-menu');
+      if (menu) menu.classList.add('hidden');
+      const modal = document.getElementById('storage-modal');
+      const body = document.getElementById('storage-stats-body');
+      if (modal) modal.classList.remove('hidden');
+      if (!body) return;
+      body.textContent = 'Calculating storage usage...';
+      try {
+        const stats = (typeof SpotiDB.getStorageStats === 'function')
+          ? await SpotiDB.getStorageStats()
+          : { trackCount: offlineTrackIdSet.size, tracksBytes: 0, usageBytes: 0, quotaBytes: 0 };
+        const toMb = (b) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        body.innerHTML = '';
+        const rows = [
+          ['Offline Tracks', `${stats.trackCount} songs (${toMb(stats.tracksBytes)})`],
+          ['Total App Storage', toMb(stats.usageBytes)],
+          ['Device Quota', stats.quotaBytes > 0 ? toMb(stats.quotaBytes) : 'Unavailable']
+        ];
+        rows.forEach(([label, value]) => {
+          const line = document.createElement('div');
+          line.className = 'flex items-center justify-between';
+          const l = document.createElement('span');
+          l.className = 'text-zinc-400';
+          l.textContent = label;
+          const v = document.createElement('span');
+          v.className = 'text-white font-mono-time';
+          v.textContent = value;
+          line.appendChild(l);
+          line.appendChild(v);
+          body.appendChild(line);
+        });
+      } catch (e) {
+        body.textContent = 'Could not read storage usage.';
+      }
+    }
+
+    function closeStorageModal() {
+      const modal = document.getElementById('storage-modal');
+      if (modal) modal.classList.add('hidden');
+      resetViewportScroll();
+    }
+
+    async function clearCoverCache() {
+      try {
+        if ('caches' in window) {
+          await caches.delete('spoti-runtime-v1');
+        }
+        showToast('Cover & runtime cache cleared');
+        openStorageModal();
+      } catch (e) {
+        showToast('Could not clear cache');
+      }
+    }
+
+    async function removeNonPlaylistDownloads() {
+      try {
+        const allOffline = await SpotiDB.getTracksMetadata();
+        if (!allOffline.length) {
+          showToast('No offline downloads to remove');
+          return;
+        }
+        const protectedIds = new Set();
+        for (const pl of (userPlaylistsCache || [])) {
+          if (pl && !pl.is_offline_playlist && !pl.is_system) {
+            const cached = getPlaylistDetailCache(pl.id) || [];
+            cached.forEach(t => { if (t && t.id) protectedIds.add(t.id); });
+          }
+        }
+        const toRemove = allOffline.filter(t => t && t.id && !protectedIds.has(t.id));
+        if (!toRemove.length) {
+          showToast('All offline songs belong to playlists');
+          return;
+        }
+        const freedBytes = toRemove.reduce((s, t) => s + (t.sizeBytes || 0), 0);
+        const freedMb = (freedBytes / (1024 * 1024)).toFixed(1);
+        if (!confirm(`Remove ${toRemove.length} downloaded song(s) (${freedMb} MB) not in any custom playlist from this device?`)) {
+          return;
+        }
+        for (const t of toRemove) {
+          await SpotiDB.deleteTrack(t.id);
+        }
+        await refreshOfflineTrackIds();
+        loadLibrary();
+        showToast(`Removed ${toRemove.length} songs (${freedMb} MB freed)`);
+        openStorageModal();
+      } catch (e) {
+        showToast('Failed to clean downloads');
+      }
+    }
+
     async function submitAuth() {
       const username = document.getElementById('auth-username').value.trim();
       const password = document.getElementById('auth-password').value;
@@ -1624,7 +1759,8 @@ import { SpotiDB } from './db.js';
 
         closeAuthModal();
         await initAuth();
-        await loadUserPlaylists();
+        await loadUserPlaylists(true);
+        loadTrending();
         showToast(`Welcome, ${data.username}!`);
       } catch (e) {
         console.error("Authentication submission error:", e);
@@ -1776,9 +1912,11 @@ import { SpotiDB } from './db.js';
         if (!loggedIn && navigator.onLine) {
           openAuthModal('login', true);
         }
-        loadTrending();
         loadServerInfo();
-        loadUserPlaylists();
+        if (loggedIn) {
+          loadTrending();
+          loadUserPlaylists(true);
+        }
       }
     });
 
@@ -1828,10 +1966,16 @@ import { SpotiDB } from './db.js';
     }, { passive: true });
 
     async function loadServerInfo() {
+      const displayEl = document.getElementById('server-url-display');
+      if (cachedServerInfo && cachedServerInfo.url) {
+        if (displayEl) displayEl.innerText = cachedServerInfo.url;
+        return;
+      }
       try {
         const res = await fetch('/api/info');
         const data = await res.json();
-        document.getElementById('server-url-display').innerText = data.url;
+        cachedServerInfo = data;
+        if (displayEl) displayEl.innerText = data.url;
       } catch (e) {
         console.error('Info error:', e);
       }
@@ -2072,8 +2216,12 @@ import { SpotiDB } from './db.js';
 
     let loadUserPlaylistsInflight = false;
     let loadUserPlaylistsPendingNext = false;
+    let lastUserPlaylistsFetchAt = 0;
 
-    async function loadUserPlaylists() {
+    async function loadUserPlaylists(force = false) {
+      if (!force && (Date.now() - lastUserPlaylistsFetchAt < 1500) && userPlaylistsCache.length > 0) {
+        return;
+      }
       if (loadUserPlaylistsInflight) {
         loadUserPlaylistsPendingNext = true;
         return;
@@ -2083,6 +2231,7 @@ import { SpotiDB } from './db.js';
         do {
           loadUserPlaylistsPendingNext = false;
           await _executeLoadUserPlaylists();
+          lastUserPlaylistsFetchAt = Date.now();
         } while (loadUserPlaylistsPendingNext);
       } finally {
         loadUserPlaylistsInflight = false;
@@ -2308,7 +2457,7 @@ import { SpotiDB } from './db.js';
         return track.id;
       }
       try {
-        const res = await fetch(`/api/resolve?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist || '')}`);
+        const res = await authFetch(`/api/resolve?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist || '')}`, {}, 15000);
         const data = await res.json();
         if (data && data.track && data.track.id) {
           track.id = data.track.id;
@@ -2643,7 +2792,7 @@ import { SpotiDB } from './db.js';
       }
 
       try {
-        const res = await fetch(`/api/resolve?title=${encodeURIComponent(item.title)}&artist=${encodeURIComponent(item.artist || '')}`);
+        const res = await authFetch(`/api/resolve?title=${encodeURIComponent(item.title)}&artist=${encodeURIComponent(item.artist || '')}`, {}, 15000);
         const data = await res.json();
         if (data && data.track && data.track.id) {
           item.yt_id = data.track.id;
@@ -2981,7 +3130,8 @@ import { SpotiDB } from './db.js';
 
       searchDebounceTimer = setTimeout(async () => {
         try {
-          const res = await fetch(`/api/search/suggestions?q=${encodeURIComponent(query)}`);
+          const res = await authFetch(`/api/search/suggestions?q=${encodeURIComponent(query)}`, {}, 6000);
+          if (!res.ok) return;
           const data = await res.json();
           renderSearchSuggestions(data.suggestions || []);
         } catch (e) {
@@ -3097,7 +3247,8 @@ import { SpotiDB } from './db.js';
       resContainer.innerHTML = '<div class="text-center py-10 text-gray-400 text-sm">Searching...</div>';
 
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&filter_type=${currentSearchFilter}`);
+        const res = await authFetch(`/api/search?q=${encodeURIComponent(q)}&filter_type=${currentSearchFilter}`, {}, 15000);
+        if (!res.ok) throw new Error(`Search returned ${res.status}`);
         const data = await res.json();
         resContainer.innerHTML = '';
 
@@ -3260,6 +3411,112 @@ import { SpotiDB } from './db.js';
     }
 
     let playlistDetailSeq = 0;
+    let cachedMergedDownloadedTracks = [];
+    let downloadsFilterMode = 'all';
+    let downloadsSearchQuery = '';
+    let downloadsSortMode = 'newest';
+
+    function setDownloadsFilter(mode) {
+      downloadsFilterMode = mode === 'device' ? 'device' : 'all';
+      const allBtn = document.getElementById('dl-filter-all');
+      const devBtn = document.getElementById('dl-filter-device');
+      if (allBtn) allBtn.setAttribute('data-active', downloadsFilterMode === 'all' ? 'true' : 'false');
+      if (devBtn) devBtn.setAttribute('data-active', downloadsFilterMode === 'device' ? 'true' : 'false');
+      renderDownloadedSongsRows();
+    }
+
+    function onDownloadsSearchInput(val) {
+      downloadsSearchQuery = (val || '').trim().toLowerCase();
+      renderDownloadedSongsRows();
+    }
+
+    function onDownloadsSortChange(val) {
+      downloadsSortMode = val || 'newest';
+      renderDownloadedSongsRows();
+    }
+
+    function renderDownloadedSongsRows() {
+      const trackList = document.getElementById('playlist-tracks-container');
+      if (!trackList) return;
+      let filtered = [...cachedMergedDownloadedTracks];
+      if (downloadsFilterMode === 'device') {
+        filtered = filtered.filter(t => t.isOnDevice);
+      }
+      if (downloadsSearchQuery) {
+        filtered = filtered.filter(t =>
+          (t.title || '').toLowerCase().includes(downloadsSearchQuery) ||
+          (t.artist || '').toLowerCase().includes(downloadsSearchQuery)
+        );
+      }
+      if (downloadsSortMode === 'oldest') {
+        filtered.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0) || String(a.id || '').localeCompare(String(b.id || '')));
+      } else if (downloadsSortMode === 'title') {
+        filtered.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+      } else if (downloadsSortMode === 'artist') {
+        filtered.sort((a, b) => String(a.artist || '').localeCompare(String(b.artist || '')));
+      } else {
+        filtered.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0) || String(b.id || '').localeCompare(String(a.id || '')));
+      }
+
+      if (filtered.length === 0) {
+        trackList.innerHTML = '<div class="text-center py-12 text-gray-500 text-xs">No matching downloaded songs.</div>';
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      filtered.forEach((t, i) => {
+        registerTrack(t);
+        const tid = escapeHtml(t.id);
+        const row = document.createElement('div');
+        row.className = "spoti-row";
+        row.onclick = () => playTrackFromList(t, filtered, 'playlist', 'Downloaded Songs');
+
+        const badgeMarkup = t.isOnDevice
+          ? `<span class="text-[11px] text-emerald-400 font-medium inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>On Device</span>`
+          : `<span class="text-[11px] text-zinc-500 font-medium">Synced</span>`;
+
+        const saveOfflineBtnHtml = t.isOnDevice ? '' : `
+            <button data-action="save-offline" data-track-id="${tid}" data-dl-btn="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Download to Device" aria-label="Download to Device">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            </button>`;
+
+        row.innerHTML = `
+          <span class="text-xs font-mono-time text-zinc-500 w-5 text-right shrink-0">${String(i + 1).padStart(2, '0')}</span>
+          <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
+            ${t.thumbnail ? `<img src="${safeUrl(t.thumbnail)}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="art">` : ''}
+            <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${t.thumbnail ? 'display:none;' : ''}">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
+            </div>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
+            <div class="text-xs text-zinc-400 line-clamp-1 flex items-center gap-2 mt-0.5">
+              <span class="truncate max-w-[120px]">${escapeHtml(t.artist || 'Unknown')}</span>
+              <span>·</span>
+              ${badgeMarkup}
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            ${saveOfflineBtnHtml}
+            <button data-action="add-to-playlist" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Add to Playlist">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            </button>
+            ${renderContextMenuBtnHtml(t)}
+            <button data-action="delete-offline" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition" title="Delete Track">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+          </div>
+        `;
+        fragment.appendChild(row);
+      });
+      if (typeof trackList.replaceChildren === 'function') {
+        trackList.replaceChildren(fragment);
+      } else {
+        trackList.innerHTML = '';
+        trackList.appendChild(fragment);
+      }
+    }
+
     async function openPlaylist(playlistId, isUserPlaylist = false) {
       const currentDetailSeq = ++playlistDetailSeq;
       activePlaylistId = playlistId;
@@ -3267,6 +3524,11 @@ import { SpotiDB } from './db.js';
       switchTab('playlist');
       const trackList = document.getElementById('playlist-tracks-container');
       trackList.innerHTML = '<div class="text-center py-10 text-gray-400 text-sm">Loading playlist tracks...</div>';
+
+      const filterBar = document.getElementById('pl-filter-bar');
+      if (filterBar) {
+        filterBar.classList.toggle('hidden', playlistId !== 'user_pl_offline_downloads');
+      }
 
       const customBadge = document.getElementById('pl-custom-badge');
       const deleteBtn = document.getElementById('pl-delete-btn');
@@ -3283,6 +3545,7 @@ import { SpotiDB } from './db.js';
       if (playlistId === 'user_pl_offline_downloads') {
         const mergedTracks = await getMergedDownloadedTracks(true);
         if (currentDetailSeq !== playlistDetailSeq) return;
+        cachedMergedDownloadedTracks = mergedTracks;
 
         const onDeviceCount = mergedTracks.filter(t => t.isOnDevice).length;
         document.getElementById('pl-title').innerText = "Downloaded Songs";
@@ -3293,7 +3556,7 @@ import { SpotiDB } from './db.js';
         }
 
         const coverEl = document.getElementById('pl-cover');
-        const firstThumb = (mergedTracks.length > 0 && mergedTracks[0].thumbnail) ? mergedTracks[0].thumbnail : '';
+        const firstThumb = (mergedTracks.length > 0 && mergedTracks[0].thumbnail) ? safeUrl(mergedTracks[0].thumbnail) : '';
         if (firstThumb) {
           coverEl.src = firstThumb;
           coverEl.style.display = 'block';
@@ -3307,62 +3570,7 @@ import { SpotiDB } from './db.js';
           trackList.innerHTML = '<div class="text-center py-12 text-gray-500 text-xs">No songs in your library yet.<br><span class="text-gray-600 block mt-1">Tap the download button on any song to save it across all your devices.</span></div>';
           return;
         }
-
-        const fragment = document.createDocumentFragment();
-        mergedTracks.forEach((t, i) => {
-          registerTrack(t);
-          const tid = escapeHtml(t.id);
-          const row = document.createElement('div');
-          row.className = "spoti-row";
-          row.onclick = () => playTrackFromList(t, mergedTracks, 'playlist', 'Downloaded Songs');
-
-          let badgeMarkup = '';
-          if (t.isOnDevice) {
-            badgeMarkup = `<span class="text-[11px] text-emerald-400 font-medium inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>On Device</span>`;
-          } else {
-            badgeMarkup = `<span class="text-[11px] text-zinc-500 font-medium">Synced</span>`;
-          }
-
-          const saveOfflineBtnHtml = t.isOnDevice ? '' : `
-              <button data-action="save-offline" data-track-id="${tid}" data-dl-btn="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Download to Device" aria-label="Download to Device">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-              </button>`;
-
-          row.innerHTML = `
-            <span class="text-xs font-mono-time text-zinc-500 w-5 text-right shrink-0">${String(i + 1).padStart(2, '0')}</span>
-            <div class="relative w-10 h-10 rounded-lg overflow-hidden bg-white/[0.04] shrink-0 flex items-center justify-center">
-              ${t.thumbnail ? `<img src="${t.thumbnail}" class="w-full h-full object-cover" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" alt="art">` : ''}
-              <div class="w-full h-full bg-white/[0.06] flex items-center justify-center text-zinc-400" style="${t.thumbnail ? 'display:none;' : ''}">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/></svg>
-              </div>
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-medium text-white line-clamp-1 flex items-center gap-1.5"><span class="truncate">${escapeHtml(t.title)}</span>${renderEqIndicatorHtml(t.id, t.title)}</div>
-              <div class="text-xs text-zinc-400 line-clamp-1 flex items-center gap-2 mt-0.5">
-                <span class="truncate max-w-[120px]">${escapeHtml(t.artist || 'Unknown')}</span>
-                <span>·</span>
-                ${badgeMarkup}
-              </div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              ${saveOfflineBtnHtml}
-              <button data-action="add-to-playlist" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition" title="Add to Playlist">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-              </button>
-              ${renderContextMenuBtnHtml(t)}
-              <button data-action="delete-offline" data-track-id="${tid}" class="touch-target w-11 h-11 flex items-center justify-center rounded-full text-zinc-400 hover:text-red-400 hover:bg-white/10 transition" title="Delete Track">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-              </button>
-            </div>
-          `;
-          fragment.appendChild(row);
-        });
-        if (typeof trackList.replaceChildren === 'function') {
-          trackList.replaceChildren(fragment);
-        } else {
-          trackList.innerHTML = '';
-          trackList.appendChild(fragment);
-        }
+        renderDownloadedSongsRows();
         return;
       }
 
@@ -3765,7 +3973,7 @@ import { SpotiDB } from './db.js';
         if (!targetId) return;
 
         // Fetch stream URL from server (triggers yt-dlp warm-up in server _STREAM_CACHE)
-        const res = await fetch(`/api/stream/${targetId}`);
+        const res = await authFetch(`/api/stream/${targetId}`, {}, 20000);
         if (!res.ok) return;
         const data = await res.json();
         if (!data || !data.url) return;
@@ -3784,7 +3992,7 @@ import { SpotiDB } from './db.js';
         // Pre-warm browser audio cache
         const pEngine = document.getElementById('spoti-preload-engine');
         if (pEngine) {
-          pEngine.src = data.url;
+          pEngine.src = withAuthTokenForProxyUrl(data.url);
           pEngine.load();
         }
       } catch (err) {
@@ -3890,14 +4098,15 @@ import { SpotiDB } from './db.js';
             }
             if (thisSeq !== currentTrackLoadSeq) return;
 
-            const res = await fetch(`/api/stream/${targetId}`);
+            const res = await authFetch(`/api/stream/${targetId}`, {}, 20000);
             if (thisSeq !== currentTrackLoadSeq) return;
+            if (!res.ok) throw new Error(`Stream returned ${res.status}`);
             const data = await res.json();
-            streamUrl = data.url;
+            streamUrl = withAuthTokenForProxyUrl(data.url);
           }
 
           if (thisSeq !== currentTrackLoadSeq) return;
-          audio.src = streamUrl;
+          audio.src = withAuthTokenForProxyUrl(streamUrl);
         }
 
         audio.play().then(() => {
@@ -4235,7 +4444,8 @@ import { SpotiDB } from './db.js';
       }
 
       try {
-        const res = await fetch(`/api/radio/${targetId}`);
+        const res = await authFetch(`/api/radio/${targetId}`, {}, 15000);
+        if (!res.ok) return;
         const data = await res.json();
         if (data.tracks && data.tracks.length > 0) {
           const existingIds = new Set(queue.map(t => t.id));
@@ -4577,7 +4787,7 @@ import { SpotiDB } from './db.js';
         const thumbPromise = convertImageUrlToBase64(thumbnail || (currentTrack && currentTrack.id === id ? currentTrack.thumbnail : ''));
 
         // Fast streaming proxy: pipes Google CDN audio directly to client
-        const response = await fetch(`/api/download/stream/${id}`);
+        const response = await authFetch(`/api/download/stream/${id}`, {}, 120000);
         if (!response.ok) {
           throw new Error(`Server returned ${response.status}: ${response.statusText}`);
         }
@@ -4693,29 +4903,6 @@ import { SpotiDB } from './db.js';
     }
     const deleteLibraryTrack = deleteOfflineTrack;
 
-    function showToast(msg) {
-      const existing = document.getElementById('spoti-global-toast');
-      if (existing) existing.remove();
-
-      const toast = document.createElement('div');
-      toast.id = 'spoti-global-toast';
-      toast.className = "fixed top-5 left-1/2 -translate-x-1/2 spoti-sheet text-white px-4 py-2.5 rounded-full text-xs font-medium z-50 flex items-center gap-2 transition-all duration-300 transform -translate-y-3 opacity-0 pointer-events-none";
-      toast.innerHTML = `
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
-        <span class="truncate max-w-[280px] sm:max-w-md">${msg}</span>
-      `;
-      document.body.appendChild(toast);
-      requestAnimationFrame(() => {
-        toast.classList.remove('-translate-y-3', 'opacity-0');
-        toast.classList.add('translate-y-0', 'opacity-100');
-      });
-      setTimeout(() => {
-        toast.classList.remove('translate-y-0', 'opacity-100');
-        toast.classList.add('-translate-y-3', 'opacity-0');
-        setTimeout(() => { toast.remove(); }, 300);
-      }, 3200);
-    }
-
     function openNowPlayingDrawer() {
       const drawer = document.getElementById('now-playing-drawer');
       if (drawer) {
@@ -4772,6 +4959,16 @@ if (typeof window !== 'undefined') {
     onSeekChange,
     onSeekInput,
     openAuthModal,
+    openChangePasswordModal,
+    closeChangePasswordModal,
+    submitChangePassword,
+    openStorageModal,
+    closeStorageModal,
+    clearCoverCache,
+    removeNonPlaylistDownloads,
+    setDownloadsFilter,
+    onDownloadsSearchInput,
+    onDownloadsSortChange,
     openCreatePlaylistModal,
     openNowPlayingDrawer,
     openQrModal,

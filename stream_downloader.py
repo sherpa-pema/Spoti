@@ -3,10 +3,13 @@ import sys
 import re
 import time
 import shutil
+import logging
 import threading
 from typing import Dict, Any, Optional
 from cachetools import TTLCache
 import yt_dlp
+
+logger = logging.getLogger("spoti.stream_downloader")
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 if PROJECT_DIR not in sys.path:
@@ -73,6 +76,10 @@ def get_cached_audio_path(video_id: str) -> Optional[str]:
             if os.path.isfile(cand):
                 try:
                     if os.path.getsize(cand) > 10000:
+                        try:
+                            os.utime(cand, None)
+                        except OSError:
+                            pass
                         return cand
                 except OSError:
                     pass
@@ -81,6 +88,10 @@ def get_cached_audio_path(video_id: str) -> Optional[str]:
             if os.path.isfile(cand_bracket):
                 try:
                     if os.path.getsize(cand_bracket) > 10000:
+                        try:
+                            os.utime(cand_bracket, None)
+                        except OSError:
+                            pass
                         return cand_bracket
                 except OSError:
                     pass
@@ -362,8 +373,11 @@ def _download_worker(video_id: str, title: str, artist: str):
                 DOWNLOAD_STATUS[video_id]["updated_at"] = now
 
 
-def prune_cache_if_needed(max_bytes: int = 25 * 1024 * 1024 * 1024):
-    """Safely prunes least-recently-modified files if cache exceeds 25 GB."""
+DEFAULT_MAX_CACHE_BYTES = int(float(os.environ.get("SPOTI_MAX_CACHE_GB", "3")) * 1024 * 1024 * 1024)
+
+
+def prune_cache_if_needed(max_bytes: int = DEFAULT_MAX_CACHE_BYTES):
+    """Safely prunes least-recently-used files if cache exceeds max_bytes (default 3 GB via SPOTI_MAX_CACHE_GB)."""
     if not os.path.isdir(CACHE_DIR):
         return
     try:
@@ -398,7 +412,7 @@ def prune_cache_if_needed(max_bytes: int = 25 * 1024 * 1024 * 1024):
                 except Exception:
                     pass
     except Exception as e:
-        print(f"Error during cache prune: {e}", file=sys.stderr)
+        logger.warning("Error during cache prune: %s", e)
 
 
 def _transient_janitor_loop():
@@ -417,8 +431,8 @@ def _transient_janitor_loop():
                         if now - os.path.getmtime(fpath) > 900:  # 15 minutes
                             try:
                                 os.remove(fpath)
-                            except Exception:
-                                pass
+                            except OSError as rm_err:
+                                logger.debug("Failed removing stale transient file %s: %s", fpath, rm_err)
             with _DOWNLOAD_LOCK:
                 # Reap stale downloads older than 15 mins (including hung/orphaned downloading entries)
                 stale_keys = [
@@ -431,8 +445,8 @@ def _transient_janitor_loop():
             # Every 10 loops (~30 mins), enforce cache size limits
             if loop_count % 10 == 0:
                 prune_cache_if_needed()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Transient janitor loop error: %s", e)
 
 
 # Start background janitor

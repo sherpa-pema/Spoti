@@ -141,105 +141,24 @@ def test_playlist_datetime_serialization_and_flags():
 
 
 def test_downloads_status_auth_and_scoping():
-    """Validates that GET /api/downloads/status requires auth and scopes strictly to user."""
+    """Validates that retired legacy GET /api/downloads/status endpoint returns 404."""
     from fastapi.testclient import TestClient
     import server
 
     client = TestClient(server.app)
-
-    # 1. Unauthenticated request -> 401
     resp = client.get("/api/downloads/status")
-    assert resp.status_code == 401
-
-    # 2. Setup mock downloads in stream_downloader.DOWNLOAD_STATUS
-    with stream_downloader._DOWNLOAD_LOCK:
-        stream_downloader.DOWNLOAD_STATUS.clear()
-        stream_downloader.DOWNLOAD_STATUS["vid_user_a_1"] = {
-            "status": "downloading",
-            "percent": 50.0,
-            "title": "Song A",
-            "artist": "Artist A",
-            "user_id": "user_a",
-            "error": None
-        }
-        stream_downloader.DOWNLOAD_STATUS["vid_user_b_1"] = {
-            "status": "ready_for_transfer",
-            "percent": 100.0,
-            "title": "Song B",
-            "artist": "Artist B",
-            "user_id": "user_b",
-            "error": None
-        }
-        stream_downloader.DOWNLOAD_STATUS["vid_unowned_1"] = {
-            "status": "downloading",
-            "percent": 10.0,
-            "title": "Song C",
-            "artist": "Artist C",
-            "user_id": None,
-            "error": None
-        }
-
-    # Mock auth.verify_token to return user_a
-    with unittest.mock.patch("auth.verify_token", return_value={"uid": "user_a", "username": "alice"}):
-        resp = client.get("/api/downloads/status", headers={"Authorization": "Bearer mock_token_a"})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "vid_user_a_1" in data
-        assert "vid_user_b_1" not in data
-        assert "vid_unowned_1" not in data
-        assert data["vid_user_a_1"]["title"] == "Song A"
+    assert resp.status_code == 404
 
 
 def test_serve_transient_download_file_security(tmp_path):
-    """Validates regex pattern, auth requirement, and ownership check for transient file download."""
+    """Validates that retired legacy transient download file endpoint returns 404."""
     from fastapi.testclient import TestClient
     import server
 
     client = TestClient(server.app)
-
-    # 1. Unauthenticated request -> 401
     resp = client.get("/api/download/file/dQw4w9WgXcQ")
-    assert resp.status_code == 401
-
-    # 2. Invalid video_id (regex pattern: ^[A-Za-z0-9_-]{11}$) -> 422
-    with unittest.mock.patch("auth.verify_token", return_value={"uid": "user_a", "username": "alice"}):
-        resp_too_short = client.get("/api/download/file/short", headers={"Authorization": "Bearer token"})
-        assert resp_too_short.status_code == 422
-
-        resp_invalid_chars = client.get("/api/download/file/dQw4w9WgXc!", headers={"Authorization": "Bearer token"})
-        assert resp_invalid_chars.status_code == 422
-
-        resp_too_long = client.get("/api/download/file/toolongvideoid123", headers={"Authorization": "Bearer token"})
-        assert resp_too_long.status_code == 422
-
-    # 3. Ownership check: Track belongs to user_b, but user_a requests it -> 404
-    dummy_file = tmp_path / "test_track.mp3"
-    dummy_file.write_bytes(b"ID3mockaudiobytes")
-
-    target_vid = "dQw4w9WgXcQ"  # valid 11 chars
-    with stream_downloader._DOWNLOAD_LOCK:
-        stream_downloader.DOWNLOAD_STATUS[target_vid] = {
-            "status": "ready_for_transfer",
-            "percent": 100.0,
-            "title": "Never Gonna Give You Up",
-            "artist": "Rick Astley",
-            "user_id": "user_b",
-            "file_path": str(dummy_file),
-            "error": None
-        }
-
-    with unittest.mock.patch("auth.verify_token", return_value={"uid": "user_a", "username": "alice"}):
-        resp = client.get(f"/api/download/file/{target_vid}", headers={"Authorization": "Bearer token_a"})
-        assert resp.status_code == 404
-        # Verify file was NOT cleaned up / deleted
-        assert dummy_file.exists()
-        assert target_vid in stream_downloader.DOWNLOAD_STATUS
-
-    # 4. Legitimate owner (user_b) requests it -> 200 and serves file
-    with unittest.mock.patch("auth.verify_token", return_value={"uid": "user_b", "username": "bob"}):
-        resp = client.get(f"/api/download/file/{target_vid}", headers={"Authorization": "Bearer token_b"})
-        assert resp.status_code == 200
-        assert resp.content == b"ID3mockaudiobytes"
+    assert resp.status_code == 404
+    assert client.post("/api/download/dQw4w9WgXcQ").status_code == 404
 
 
 def test_no_inline_onclick_track_interpolation_in_index_html():
@@ -292,33 +211,18 @@ def test_resource_exhaustion_endpoints_auth_and_throttling():
             assert resp.status_code == 200
             assert resp.json()["success"] is True
 
-    # 2. GET /api/library requires authentication
-    resp = client.get("/api/library")
-    assert resp.status_code == 401
+    # 2. Retired legacy library endpoints return 404
+    assert client.get("/api/library").status_code == 404
+    assert client.get("/api/library/file/test_song.mp3").status_code == 404
 
-    with unittest.mock.patch("auth.verify_token", return_value={"uid": "user_1", "username": "alice"}):
-        with unittest.mock.patch("library_manager.get_library_tracks", return_value=[]):
-            resp = client.get("/api/library", headers={"Authorization": "Bearer token"})
-            assert resp.status_code == 200
-            assert "tracks" in resp.json()
-
-    # 3. GET /api/library/file/{filename} requires authentication (header or query token)
-    resp = client.get("/api/library/file/test_song.mp3")
-    assert resp.status_code == 401
-
-    with unittest.mock.patch("auth.verify_token", return_value={"uid": "user_1", "username": "alice"}):
-        # Authenticated with query param token -> 404 (file doesn't exist, but passes auth!)
-        resp = client.get("/api/library/file/nonexistent.mp3?token=valid_token")
-        assert resp.status_code == 404
-
-    # 4. GET /api/radio/{video_id} and GET /api/stream/{video_id} have limiter configured
+    # 3. Active expensive endpoints have limiter configured
     endpoints_to_check = [
         server.force_refresh_home_feed,
         server.get_radio,
         server.get_stream,
         server.stream_download_proxy,
-        server.get_library,
-        server.serve_library_file
+        server.get_search_suggestions,
+        server.get_mood_playlists,
     ]
     for ep in endpoints_to_check:
         # slowapi wraps endpoints or adds _rate_limited attribute
@@ -875,9 +779,10 @@ def test_stream_download_proxy_async_httpx_streaming():
         mock_stream_ctx.__aexit__ = unittest.mock.AsyncMock(return_value=None)
         mock_client.stream = unittest.mock.MagicMock(return_value=mock_stream_ctx)
 
-        with unittest.mock.patch("httpx.AsyncClient", return_value=mock_client):
+        with unittest.mock.patch("httpx.AsyncClient", return_value=mock_client), \
+             unittest.mock.patch("auth.verify_token", return_value={"uid": "u1", "usr": "alice"}):
             client = TestClient(server.app)
-            resp = client.get("/api/download/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-11"})
+            resp = client.get("/api/download/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-11", "Authorization": "Bearer valid_token"})
             assert resp.status_code == 206
             assert resp.content == b"part1_part2!"
             assert resp.headers["content-range"] == "bytes 0-11/12"
@@ -908,9 +813,10 @@ def test_stream_download_proxy_head_request_clean_exit():
         mock_stream_ctx.__aexit__ = unittest.mock.AsyncMock(return_value=None)
         mock_client.stream = unittest.mock.MagicMock(return_value=mock_stream_ctx)
 
-        with unittest.mock.patch("httpx.AsyncClient", return_value=mock_client):
+        with unittest.mock.patch("httpx.AsyncClient", return_value=mock_client), \
+             unittest.mock.patch("auth.verify_token", return_value={"uid": "u1", "usr": "alice"}):
             client = TestClient(server.app)
-            resp = client.head("/api/download/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-11"})
+            resp = client.head("/api/download/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-11", "Authorization": "Bearer valid_token"})
             assert resp.status_code == 206
             assert resp.content == b""
             assert resp.headers["content-range"] == "bytes 0-11/12"
@@ -1318,6 +1224,66 @@ def test_downloaded_songs_merge_and_chronological_sync():
     assert "async function syncLibraryTracksChronologically(tracks)" in js
     assert "mergedTracks.sort(" in js
     assert "playlistDetailSeq" in js
+
+
+def test_phase1_security_headers_robots_and_auth():
+    """Validates Phase 1 security headers, robots.txt, and auth protection on expensive upstream routes."""
+    from fastapi.testclient import TestClient
+    import server
+
+    client = TestClient(server.app)
+
+    robots = client.get("/robots.txt")
+    assert robots.status_code == 200
+    assert "Disallow: /" in robots.text
+    assert robots.headers.get("referrer-policy") == "no-referrer"
+    assert "camera=()" in robots.headers.get("permissions-policy", "")
+
+    protected_paths = [
+        "/api/stream/dQw4w9WgXcQ",
+        "/api/download/stream/dQw4w9WgXcQ",
+        "/api/search?q=test",
+        "/api/search/suggestions?q=test",
+        "/api/mood-playlists?params=abc",
+        "/api/resolve?title=test",
+        "/api/radio/dQw4w9WgXcQ",
+    ]
+    for path in protected_paths:
+        resp = client.get(path)
+        assert resp.status_code == 401, f"Expected 401 for unauthenticated {path}, got {resp.status_code}"
+
+    utils_js_path = os.path.join(PROJECT_DIR, "static", "js", "modules", "utils.js")
+    with open(utils_js_path, "r", encoding="utf-8") as f:
+        utils_js = f.read()
+    assert "export function safeUrl(" in utils_js
+    assert "textSpan.textContent = String(msg" in utils_js
+
+
+def test_phase3_change_password_storage_and_filters():
+    """Validates POST /api/auth/change-password auth & UI controls for Change Password, Storage Manager, and Downloaded Songs filter/sort."""
+    from fastapi.testclient import TestClient
+    import server
+
+    client = TestClient(server.app)
+    assert client.post("/api/auth/change-password", json={"current_password": "old", "new_password": "newpassword123"}).status_code == 401
+
+    with unittest.mock.patch("auth.verify_token", return_value={"uid": "u1", "usr": "alice"}), \
+         unittest.mock.patch("auth.change_password", return_value={"id": "u1", "username": "alice", "token": "fresh.jwt"}):
+        resp = client.post(
+            "/api/auth/change-password",
+            json={"current_password": "oldpassword", "new_password": "newpassword123"},
+            headers={"Authorization": "Bearer valid_token"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["token"] == "fresh.jwt"
+
+    index_path = os.path.join(PROJECT_DIR, "static", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    assert "change-password-modal" in html
+    assert "storage-modal" in html
+    assert "pl-filter-bar" in html
+    assert "dl-sort-select" in html
 
 
 

@@ -5,7 +5,7 @@
 // -------------------------------------------------------------
 export const SpotiDB = {
       dbName: 'SpotiOfflineDB',
-      version: 1,
+      version: 2,
       db: null,
 
       async open() {
@@ -17,6 +17,9 @@ export const SpotiDB = {
             if (!db.objectStoreNames.contains('tracks')) {
               const store = db.createObjectStore('tracks', { keyPath: 'id' });
               store.createIndex('savedAt', 'savedAt', { unique: false });
+            }
+            if (!db.objectStoreNames.contains('lyrics')) {
+              db.createObjectStore('lyrics', { keyPath: 'id' });
             }
           };
           req.onsuccess = (e) => {
@@ -188,6 +191,58 @@ export const SpotiDB = {
         } catch (e) {
           return [];
         }
+      },
+
+      async saveLyrics(id, data) {
+        if (!id || !data) return false;
+        try {
+          const db = await this.open();
+          return new Promise((resolve) => {
+            const tx = db.transaction('lyrics', 'readwrite');
+            const store = tx.objectStore('lyrics');
+            const req = store.put({ id, data, savedAt: Date.now() });
+            req.onsuccess = () => resolve(true);
+            req.onerror = () => resolve(false);
+          });
+        } catch (e) {
+          return false;
+        }
+      },
+
+      async getLyrics(id) {
+        if (!id) return null;
+        try {
+          const db = await this.open();
+          return new Promise((resolve) => {
+            const tx = db.transaction('lyrics', 'readonly');
+            const store = tx.objectStore('lyrics');
+            const req = store.get(id);
+            req.onsuccess = () => resolve(req.result ? req.result.data : null);
+            req.onerror = () => resolve(null);
+          });
+        } catch (e) {
+          return null;
+        }
+      },
+
+      async getStorageStats() {
+        const meta = await this.getTracksMetadata();
+        const totalBytes = meta.reduce((sum, t) => sum + (t.sizeBytes || 0), 0);
+        let quota = 0;
+        let usage = totalBytes;
+        try {
+          if (navigator.storage && navigator.storage.estimate) {
+            const est = await navigator.storage.estimate();
+            quota = est.quota || 0;
+            usage = est.usage || totalBytes;
+          }
+        } catch (e) {}
+        return {
+          trackCount: meta.length,
+          tracksBytes: totalBytes,
+          usageBytes: usage,
+          quotaBytes: quota
+        };
       }
     };
 

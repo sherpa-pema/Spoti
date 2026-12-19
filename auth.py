@@ -286,3 +286,60 @@ def get_user_by_id(user_id: str) -> Optional[Dict[str, Any]]:
         }
     except Exception:
         return None
+
+
+def change_password(user_id: str, current_password: str, new_password: str) -> Dict[str, Any]:
+    """Verifies current password and updates the user's password in PocketBase, returning a fresh JWT."""
+    if not current_password or not new_password:
+        raise ValueError("Current and new passwords are required.")
+    if len(new_password) < 8:
+        raise ValueError("New password must be at least 8 characters long.")
+    if len(new_password) > 128:
+        raise ValueError("New password must not exceed 128 characters.")
+
+    admin_pb = database.get_admin_pb()
+    try:
+        user_rec = admin_pb.collection("users").get_one(user_id)
+        user_email = getattr(user_rec, "email", "")
+        display_name = getattr(user_rec, "name", "") or user_email.split("@")[0] or user_id
+    except Exception as e:
+        _handle_pb_service_error(e)
+        raise ValueError("User account not found.")
+
+    # Verify current password
+    user_pb = database.get_pb()
+    try:
+        user_pb.collection("users").auth_with_password(user_email, current_password)
+    except Exception as e:
+        _handle_pb_service_error(e)
+        raise ValueError("Current password is incorrect.")
+
+    # Update password via admin client
+    try:
+        admin_pb.collection("users").update(user_id, {
+            "password": new_password,
+            "passwordConfirm": new_password,
+        })
+    except Exception as e:
+        _handle_pb_service_error(e)
+        raise ValueError("Failed to update password.")
+
+    # Re-authenticate to issue a fresh JWT token
+    fresh_pb = database.get_pb()
+    try:
+        auth_data = fresh_pb.collection("users").auth_with_password(user_email, new_password)
+    except Exception as e:
+        _handle_pb_service_error(e)
+        raise ValueError("Password updated, please log in again.")
+
+    # Clear cached tokens for this user
+    with _CACHE_LOCK:
+        stale_tokens = [tok for tok, payload in _TOKEN_CACHE.items() if payload.get("uid") == user_id]
+        for tok in stale_tokens:
+            _TOKEN_CACHE.pop(tok, None)
+
+    return {
+        "id": user_id,
+        "username": display_name,
+        "token": auth_data.token,
+    }

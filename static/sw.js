@@ -1,4 +1,6 @@
-const CACHE_NAME = 'spoti-offline-v42';
+const CACHE_NAME = 'spoti-offline-v43';
+const RUNTIME_CACHE_NAME = 'spoti-runtime-v1';
+const MAX_RUNTIME_ENTRIES = 150;
 const SHELL_ASSETS = [
   '/',
   '/static/manifest.json',
@@ -6,8 +8,20 @@ const SHELL_ASSETS = [
   '/static/css/tailwind.css',
   '/static/css/spoti.css',
   '/static/js/db.js',
+  '/static/js/modules/utils.js',
   '/static/js/app.js'
 ];
+
+async function trimCache(cacheName, maxEntries) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    if (keys.length > maxEntries) {
+      const toDelete = keys.slice(0, keys.length - maxEntries);
+      await Promise.all(toDelete.map((req) => cache.delete(req)));
+    }
+  } catch (e) {}
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -28,7 +42,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key !== CACHE_NAME && key !== RUNTIME_CACHE_NAME).map((key) => caches.delete(key))
       );
     })
   );
@@ -129,7 +143,10 @@ self.addEventListener('fetch', (event) => {
           fetch(event.request)
             .then((fresh) => {
               if (fresh && fresh.status === 200) {
-                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, fresh));
+                caches.open(RUNTIME_CACHE_NAME).then((cache) => {
+                  cache.put(event.request, fresh);
+                  trimCache(RUNTIME_CACHE_NAME, MAX_RUNTIME_ENTRIES);
+                });
               }
             })
             .catch(() => {});
@@ -140,7 +157,10 @@ self.addEventListener('fetch', (event) => {
           .then((response) => {
             if (response && response.status === 200) {
               const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+              caches.open(RUNTIME_CACHE_NAME).then((cache) => {
+                cache.put(event.request, copy);
+                trimCache(RUNTIME_CACHE_NAME, MAX_RUNTIME_ENTRIES);
+              });
             }
             return response;
           })
